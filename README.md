@@ -18,6 +18,7 @@ giant risky operation.
 | `migrate.sh` | Main tool: single-day/month/year export, upload, review, retry, doctor |
 | `migrate-year.sh` | Fire-and-forget whole-year migration, day by day, backward |
 | `list-years.sh` | Print every year in the library: photo counts + migration status (emoji table) |
+| `sync-check.sh` | Compare a year's assets in Apple Photos vs Immich; report discrepancies + suggested commands |
 | `.envrc.example` | Template for your local `.envrc` (gitignored — copy it, then edit paths) |
 | `immich-import/` | Working directory for exports, reports, logs (gitignored) |
 
@@ -58,7 +59,18 @@ list-years.sh                         # see what years you have
    nohup migrate-year.sh 2024 > year-2024.log 2>&1 &
    ```
 4. **Retry what couldn't be downloaded** — see *Missing photos* below.
-5. **Albums last** — once everything is migrated, do a separate album-only pass
+5. **Verify with sync-check** — after (or while) migrating, check a year end-to-end:
+   ```bash
+   sync-check.sh --year 2025
+   sync-check.sh --all --out sync-report.txt
+   ```
+   It pulls every asset from Immich (via the API, using the key from `auth.yml`)
+   and matches them against Apple Photos by filename (case-insensitive, handles
+   `_edited.*` variants and phone-backup copies). The report lists assets
+   **missing from Immich** with a suggested `migrate.sh export --date …` /
+   `retry-missing` command per date, and **extra assets on Immich** not present
+   in Apple Photos (phone backups / duplicates to review).
+6. **Albums last** — once everything is migrated, do a separate album-only pass
    (Immich dedupes by hash, so no storage is wasted).
 
 ## `migrate.sh` commands
