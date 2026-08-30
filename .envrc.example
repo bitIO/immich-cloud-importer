@@ -1,0 +1,39 @@
+# Copy to `.envrc` (gitignored) and adjust for your machine.
+# `.envrc` may hold personal paths or secrets — keep it OUT of git.
+# Load with: direnv allow
+
+export DOWNLOAD_MISSING=1
+export EXPORT_ROOT="$HOME/immich-import"
+# export LIBRARY="/path/to/Photos Library.photoslibrary"   # default: last opened
+
+# --- usage banner (keep in sync with README.md and migrate.sh help) ----------
+BOLD=$(printf '\033[1m')
+DIM=$(printf '\033[2m')
+GREEN=$(printf '\033[32m')
+CYAN=$(printf '\033[36m')
+YELLOW=$(printf '\033[33m')
+RESET=$(printf '\033[0m')
+
+printf '%s%sImmich Photos Migration%s\n' "$CYAN" "$BOLD" "$RESET"
+printf '%s──────────────%s\n' "$DIM" "$RESET"
+
+show_command() {
+  printf '  %s%s%s  %s\n' "$GREEN" "$1" "$RESET" "$2"
+}
+
+printf '\n%sCommands:%s\n' "$YELLOW" "$RESET"
+show_command "./migrate.sh doctor"        "readiness check"
+show_command "./migrate.sh export --year 2021"      "whole year"
+show_command "./migrate.sh export --month 2024-02"  "month (leap-safe)"
+show_command "./migrate.sh export --date 2021-12-25" "single day"
+show_command "./migrate.sh upload --path ~/immich-import/2021" "DRY RUN by default"
+show_command "./migrate.sh upload --path ... --live [--albums] [--delete]" "live upload"
+show_command "./migrate.sh review"        "no-date/suspicious-date list"
+show_command "./migrate.sh status"
+show_command "./migrate.sh login <url> <api-key>"
+show_command "./migrate.sh retry-missing --year 2025" "retry iCloud-download misses (--dry-run to preview)"
+show_command "./migrate-year.sh 2024"   "fire-and-forget whole year (day by day)"
+show_command "./migrate-year.sh 2026 --dry-run" "preview the day-by-day plan"
+show_command "./list-years.sh"          "show years + photo counts"
+
+printf '\n'

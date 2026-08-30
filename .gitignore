@@ -1,0 +1,11 @@
+# macOS
+.DS_Store
+
+# local config (may hold personal paths / secrets) — use .envrc.example
+.envrc
+
+# migration working data (exports, reports, logs, state, missing lists)
+immich-import/
+
+# nohup / scratch logs
+*.log
