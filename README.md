@@ -1,0 +1,171 @@
+# iCloud Photos → Immich migration
+
+Step-by-step migration of an Apple Photos (iCloud) library to a self-hosted
+[Immich](https://immich.app/) server, running on macOS.
+
+The whole approach is: **export from Apple Photos with `osxphotos`, upload with
+the Immich CLI.** This repo wraps those two tools so the migration can run in
+incremental, reviewable steps (one day, one month, one year) instead of one
+giant risky operation.
+
+> Based on [From Apple Photos to Immich](https://baty.net/posts/2025/12/from-apple-photos-to-immich/)
+> and the [osxphotos README](https://github.com/RhetTbull/osxphotos).
+
+## Files
+
+| File | Purpose |
+|------|---------|
+| `migrate.sh` | Main tool: single-day/month/year export, upload, review, retry, doctor |
+| `migrate-year.sh` | Fire-and-forget whole-year migration, day by day, backward |
+| `list-years.sh` | Print every year in the library with photo counts |
+| `.envrc.example` | Template for your local `.envrc` (gitignored — copy it, then edit paths) |
+| `immich-import/` | Working directory for exports, reports, logs (gitignored) |
+
+## Requirements
+
+- macOS with the Apple Photos library you want to migrate
+- [`osxphotos`](https://github.com/RhetTbull/osxphotos) 0.76+ — install:
+  `brew tap RhetTbull/osxphotos && brew install osxphotos`
+- [`@immich/cli`](https://www.npmjs.com/package/@immich/cli) — install: `npm i -g @immich/cli`
+- An Immich server with an API key (Web UI → User Settings → API Keys)
+- The **Photos app open** while exporting if the library is set to *Optimize Mac
+  Storage* (originals are downloaded from iCloud on demand)
+
+> **macOS 26 (Tahoe)** is only partially supported by osxphotos; shared albums
+> may not be readable. Run `migrate.sh doctor` to check.
+
+## Setup
+
+```bash
+cp .envrc.example .envrc            # create your local config
+direnv allow                          # loads .envrc (env vars + usage banner)
+migrate.sh doctor                     # check tools + library detection
+migrate.sh login http://your-immich:2283/api YOUR_API_KEY
+list-years.sh                         # see what years you have
+```
+
+## Workflow
+
+1. **Inventory** — `list-years.sh` shows which years have photos.
+2. **Start small** — export a single day and upload it, to validate end-to-end:
+   ```bash
+   migrate.sh export --date 2026-07-06 --download-missing
+   migrate.sh upload --path ~/immich-import/2026-07-06 --live
+   ```
+3. **Go by year** — fire and forget one year at a time:
+   ```bash
+   migrate-year.sh 2024 --dry-run     # preview the day-by-day plan
+   nohup migrate-year.sh 2024 > year-2024.log 2>&1 &
+   ```
+4. **Retry what couldn't be downloaded** — see *Missing photos* below.
+5. **Albums last** — once everything is migrated, do a separate album-only pass
+   (Immich dedupes by hash, so no storage is wasted).
+
+## `migrate.sh` commands
+
+```
+export --year YYYY | --month YYYY-MM | --date YYYY-MM-DD [--download-missing|--no-download-missing]
+    Export one batch to $EXPORT_ROOT/<label>. Re-running the same batch only
+    exports what's new/changed (osxphotos export DB). --download-missing is on
+    by default (Optimize Mac Storage); needs Photos running.
+
+upload --path DIR [--live] [--albums] [--delete]
+    Upload a folder to Immich. Defaults to a DRY RUN; add --live to actually
+    upload. --albums creates Immich albums from subfolders (use for the album
+    pass later). --delete removes local files after upload.
+
+review
+    List photos with missing/suspicious dates (epoch placeholders, future
+    dates) — the ones no date batch will ever cover.
+
+retry-missing --year YYYY [--dry-run]
+    Re-attempt photos recorded in $EXPORT_ROOT/year-YYYY/missing.txt: re-download
+    from iCloud, upload recovered ones, prune them from the list. Backfills the
+    list automatically if absent. Photos no longer in iCloud stay in the list —
+    edit missing.txt to drop them once verified.
+
+status          List exported batches under $EXPORT_ROOT with file counts.
+login <url> <api-key>   Store Immich credentials.
+doctor          Check tools, library detection, and readiness.
+help            This help.
+```
+
+## `migrate-year.sh`
+
+Fire-and-forget whole-year migration:
+
+```
+migrate-year.sh 2024            # Dec 31 2024 → Jan 1 2024, day by day
+migrate-year.sh 2026            # today → Jan 1 2026 (current year)
+migrate-year.sh 2026 --dry-run  # preview the plan
+```
+
+For each day (newest → oldest): `osxphotos export` that single day → `immich
+upload` → real delete of local files → empty `~/.Trash`. It is:
+
+- **Resumable** — re-running skips days already done (state in
+  `immich-import/year-YYYY/.state`); failed days are retried.
+- **Fault-tolerant** — 3 attempts per day, aborts only after 10 consecutive
+  failures (server down), and wraps itself in `caffeinate -dim` so the Mac
+  won't sleep mid-run.
+- **Re-run safe** — done days are skipped entirely, and even a re-upload can't
+  duplicate: the Immich CLI hashes before upload and the server dedupes.
+
+Artifacts per year, under `$EXPORT_ROOT/year-YYYY/`:
+
+- `<date>/` — per-day export folders (removed after successful upload)
+- `.state` — `DONE`/`EMPTY`/`FAILED` per day
+- `progress.log` — per-day lines
+- `report.txt` — run summary + a SUMMARY block + the still-missing list
+- `missing.txt` / `missing-detail.txt` — photos that couldn't be downloaded
+  (see below)
+
+## Missing photos
+
+With *Optimize Mac Storage*, some originals can't be downloaded from iCloud
+(corrupt, removed from the cloud, shared-album content…). Those days are still
+marked `DONE` (other files uploaded), so the misses are tracked in
+`missing.txt` (UUIDs) and `missing-detail.txt` (UUID, filename, date).
+
+`migrate.sh retry-missing --year YYYY` re-attempts them and prunes whatever
+exports + uploads. It prunes by what *actually exported* (osxphotos export
+report), not by the disk-missing flag — because originals stay cloud-only under
+Optimize Mac Storage even after a successful retry. Photos that retry exports
+their **edited version** (originals cloud-only), consistent with
+`--skip-original-if-edited` elsewhere.
+
+## Configuration (env vars)
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `EXPORT_ROOT` | `~/immich-import` | Where exports/reports/logs go |
+| `LIBRARY` | *(last opened)* | Path to a specific `.photoslibrary` |
+| `DOWNLOAD_MISSING` | `1` | Use `--download-missing` on export |
+| `EMPTY_TRASH` | `1` | Empty `~/.Trash` after each migrated day |
+| `RETRIES` | `3` | Export+upload attempts per day |
+| `ABORT_AFTER` | `10` | Consecutive failed days before aborting |
+| `CAFFEINATE` | `1` | Prevent macOS sleep during a year run |
+
+## Gotchas
+
+- **`--to-date` is exclusive** — date ranges are computed as `[from, to)`, so a
+  single day becomes `--to-date next-day`. Month/year ranges end on the first
+  day of the next month/year.
+- **`rm` is not real `rm`** on some setups (aliased to `trash`). The scripts
+  always use `/bin/rm` and explicitly empty `~/.Trash`, so a year-long sweep
+  actually frees disk.
+- **Photos app must stay open** during exports with `--download-missing`.
+- **`immich upload` is dry-run by default** in `migrate.sh`; add `--live`.
+
+## When changing code
+
+Keep these in sync on every change:
+
+1. This `README.md` (commands, config, workflow).
+2. `.envrc.example` usage banner (the `show_command` lines) — not `.envrc`, which is
+   local and gitignored.
+3. `migrate.sh help` text, where applicable.
+
+## License
+
+Unlicense — do whatever you want.
