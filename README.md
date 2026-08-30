@@ -17,7 +17,7 @@ giant risky operation.
 |------|---------|
 | `migrate.sh` | Main tool: single-day/month/year export, upload, review, retry, doctor |
 | `migrate-year.sh` | Fire-and-forget whole-year migration, day by day, backward |
-| `list-years.sh` | Print every year in the library with photo counts |
+| `list-years.sh` | Print every year in the library: photo counts + migration status (emoji table) |
 | `.envrc.example` | Template for your local `.envrc` (gitignored — copy it, then edit paths) |
 | `immich-import/` | Working directory for exports, reports, logs (gitignored) |
 
@@ -88,6 +88,23 @@ status          List exported batches under $EXPORT_ROOT with file counts.
 login <url> <api-key>   Store Immich credentials.
 doctor          Check tools, library detection, and readiness.
 help            This help.
+```
+
+## `list-years.sh`
+
+Year inventory with migration status, read from the per-year folders under
+`$EXPORT_ROOT` (`.state`, `missing.txt`):
+
+```
+YEAR    PHOTOS  ST   INFO
+1970        13  ⚠️  suspicious date — check · not migrated
+2024      1022  ✅  migrated
+2026       471  ⬜  not migrated
+
+  ✅ migrated        all days exported + uploaded
+  ⚠️ needs attention  failed days or still-missing photos (retry-missing)
+  ⏳ in progress      some days left to process
+  ⬜ not migrated     no export started (run migrate-year.sh)
 ```
 
 ## `migrate-year.sh`

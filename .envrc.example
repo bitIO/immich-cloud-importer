@@ -34,6 +34,6 @@ show_command "./migrate.sh login <url> <api-key>"
 show_command "./migrate.sh retry-missing --year 2025" "retry iCloud-download misses (--dry-run to preview)"
 show_command "./migrate-year.sh 2024"   "fire-and-forget whole year (day by day)"
 show_command "./migrate-year.sh 2026 --dry-run" "preview the day-by-day plan"
-show_command "./list-years.sh"          "show years + photo counts"
+show_command "./list-years.sh"          "years + photo counts + migration status"
 
 printf '\n'
