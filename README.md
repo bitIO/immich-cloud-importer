@@ -19,7 +19,8 @@ giant risky operation.
 | `migrate-year.sh` | Fire-and-forget whole-year migration, day by day, backward |
 | `list-years.sh` | Print every year in the library: photo counts + migration status (emoji table) |
 | `sync-check.sh` | Compare a year's assets in Apple Photos vs Immich; report discrepancies + suggested commands |
-| `dashboard/` | Static web dashboard of the migration status (`build-status.sh` → `status.json`) |
+| `dashboard/` | Static web dashboard of the migration status — see [`dashboard/README.md`](dashboard/README.md) |
+| `AGENTS.md` | Conventions and safety notes for coding agents working on this repo |
 | `.envrc.example` | Template for your local `.envrc` (gitignored — copy it, then edit paths) |
 | `immich-import/` | Working directory for exports, reports, logs (gitignored) |
 
