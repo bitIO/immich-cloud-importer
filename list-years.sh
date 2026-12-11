@@ -7,12 +7,13 @@ set -euo pipefail
 LIBRARY="${LIBRARY:-}"                     # .photoslibrary path; empty = last opened
 EXPORT_ROOT="${EXPORT_ROOT:-$HOME/immich-import}"
 
-lib_args() { [ -n "$LIBRARY" ] && printf -- '--library %q ' "$LIBRARY"; }
+# array keeps a path with spaces as one arg; ${LIB_ARGS[@]+...} is bash 3.2-safe under set -u
+LIB_ARGS=(); [ -n "$LIBRARY" ] && LIB_ARGS=(--library "$LIBRARY")
 
 command -v osxphotos >/dev/null 2>&1 \
   || { printf 'error: missing osxphotos. Install: brew tap RhetTbull/osxphotos && brew install osxphotos\n' >&2; exit 1; }
 
-raw="$(osxphotos query --print "{created.year}" --quiet $(lib_args) 2>/dev/null)"
+raw="$(osxphotos query --print "{created.year}" --quiet ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} 2>/dev/null)"
 counts="$(printf '%s\n' "$raw" | grep -E '^[0-9]{4}$' | sort | uniq -c)"
 nodate="$(printf '%s\n' "$raw" | grep -vcE '^[0-9]{4}$' || true)"
 CUR_YEAR="$(date +%Y)"

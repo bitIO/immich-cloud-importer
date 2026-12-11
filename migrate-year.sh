@@ -27,12 +27,12 @@ log() { printf '[%s] %s\n' "$(now)" "$*" | tee -a "$PROGRESS"; }
 state() { printf '%s %s\n' "$1" "$2" >> "$STATE"; }
 day_state() { [ -f "$STATE" ] || return 0; awk -v d="$1" '$2==d{s=$1} END{if(s)print s}' "$STATE"; }
 
-lib_args() { [ -n "$LIBRARY" ] && printf -- '--library %q ' "$LIBRARY"; }
+# array keeps a path with spaces as one arg; ${LIB_ARGS[@]+...} is bash 3.2-safe under set -u
+LIB_ARGS=(); [ -n "$LIBRARY" ] && LIB_ARGS=(--library "$LIBRARY")
 
 osxphotos_args() {
   printf '%s ' --update --skip-original-if-edited --sidecar XMP --touch-file
   [ "$DOWNLOAD_MISSING" = "1" ] && printf '%s ' --download-missing
-  lib_args
 }
 
 # count media files (skip .osxphotos db, XMP sidecars, .DS_Store)
@@ -114,7 +114,7 @@ while [[ "$DAY" > "$JAN1" || "$DAY" == "$JAN1" ]]; do
     mkdir -p "$daydir"
     exlog="$WORK/$DAY.export.log"
 
-    if ! osxphotos export "$daydir" $(osxphotos_args) \
+    if ! osxphotos export "$daydir" $(osxphotos_args) ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} \
         --from-date "$DAY" --to-date "$nextday" >"$exlog" 2>&1; then
       log "$DAY attempt $attempt/$RETRIES: export failed"
       continue
@@ -168,7 +168,7 @@ done
 FINISHED="$(now)"
 MISSING_JSON="$(mktemp)"
 osxphotos query --from-date "$JAN1" --to-date "$NEXT_JAN1" --missing --json \
-  $(lib_args) > "$MISSING_JSON" 2>/dev/null || true
+  ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} > "$MISSING_JSON" 2>/dev/null || true
 MISSING_SECTION="$(mktemp)"
 MISSING_TXT="$WORK/missing.txt"
 MISSING_DETAIL="$WORK/missing-detail.txt"

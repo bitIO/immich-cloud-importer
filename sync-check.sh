@@ -9,7 +9,8 @@ set -euo pipefail
 say() { printf '\033[1m[sync-check]\033[0m %s\n' "$*"; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 require() { command -v "$1" >/dev/null 2>&1 || die "missing '$1'. Install: $2"; }
-lib_args() { [ -n "${LIBRARY:-}" ] && printf -- '--library %q ' "$LIBRARY"; }
+# array keeps a path with spaces as one arg; ${LIB_ARGS[@]+...} is bash 3.2-safe under set -u
+LIB_ARGS=(); [ -n "${LIBRARY:-}" ] && LIB_ARGS=(--library "$LIBRARY")
 
 YEAR=""; ALL=0; OUT=""
 while [ $# -gt 0 ]; do
@@ -59,7 +60,7 @@ print(f"fetched {len(items)} Immich assets", file=sys.stderr)
 PYEOF
 
 if [ "$ALL" = 1 ]; then
-  photos_years="$(osxphotos query --print "{created.year}" --quiet $(lib_args) 2>/dev/null | grep -E '^[0-9]{4}$' || true)"
+  photos_years="$(osxphotos query --print "{created.year}" --quiet ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} 2>/dev/null | grep -E '^[0-9]{4}$' || true)"
   immich_years="$(python3 - "$TMP/immich.json" <<'PYEOF'
 import json, sys
 items = json.load(open(sys.argv[1]))
@@ -74,7 +75,7 @@ fi
 REPORT=""
 if [ "$ALL" = 1 ]; then
   say "loading full Photos library (one pass)..."
-  osxphotos query --json $(lib_args) > "$TMP/photos-all.json" 2>/dev/null
+  osxphotos query --json ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} > "$TMP/photos-all.json" 2>/dev/null
 fi
 for y in $YEARS; do
   say "checking year $y..."
@@ -82,7 +83,7 @@ for y in $YEARS; do
     PHOTOS_JSON="$TMP/photos-all.json"
   else
     next="$(date -j -v+1y -f "%Y-%m-%d" "$y-01-01" +%Y-%m-%d)"
-    osxphotos query --from-date "$y-01-01" --to-date "$next" --json $(lib_args) > "$TMP/photos-$y.json" 2>/dev/null
+    osxphotos query --from-date "$y-01-01" --to-date "$next" --json ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} > "$TMP/photos-$y.json" 2>/dev/null
     PHOTOS_JSON="$TMP/photos-$y.json"
   fi
   REPORT+="$(python3 - "$PHOTOS_JSON" "$TMP/immich.json" "$y" <<'PYEOF'

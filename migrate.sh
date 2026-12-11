@@ -16,7 +16,8 @@ require() {
   command -v "$1" >/dev/null 2>&1 || die "missing '$1'. Install: $2"
 }
 
-lib_args() { [ -n "$LIBRARY" ] && printf -- '--library %q ' "$LIBRARY"; }
+# array keeps a path with spaces as one arg; ${LIB_ARGS[@]+...} is bash 3.2-safe under set -u
+LIB_ARGS=(); [ -n "$LIBRARY" ] && LIB_ARGS=(--library "$LIBRARY")
 
 osxphotos_args() {
   # flags common to every export
@@ -28,7 +29,6 @@ osxphotos_args() {
     --sidecar XMP \
     --touch-file
   [ "$dm" = "1" ] && printf '%s ' --download-missing
-  lib_args
 }
 
 # compute from/to from a --year/--month/--date value; prints "FROM TO LABEL".
@@ -139,7 +139,7 @@ cmd_export() {
   mkdir -p "$batch"
   say "Exporting $flag $val ($from .. $to, to-date exclusive) -> $batch"
   # shellcheck disable=SC2046
-  osxphotos export "$batch" $(osxphotos_args "$dm") --from-date "$from" --to-date "$to"
+  osxphotos export "$batch" $(osxphotos_args "$dm") ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} --from-date "$from" --to-date "$to"
   say "Done. Upload with: migrate.sh upload --path '$batch' --live"
 }
 
@@ -173,7 +173,7 @@ cmd_upload() {
 cmd_review() {
   require osxphotos "brew tap RhetTbull/osxphotos && brew install osxphotos"
   local json jsonfile
-  json="$(osxphotos query --json $(lib_args))"
+  json="$(osxphotos query --json ${LIB_ARGS[@]+"${LIB_ARGS[@]}"})"
   jsonfile="$(mktemp)"
   echo "$json" > "$jsonfile"
   python3 - "$EXPORT_ROOT" "$jsonfile" <<'EOF'
@@ -253,7 +253,7 @@ backfill_missing() {  # $1 year, $2 work dir
   next_jan1="$(date -j -v+1y -f "%Y-%m-%d" "$jan1" +%Y-%m-%d)"
   jqfile="$(mktemp)"
   osxphotos query --from-date "$jan1" --to-date "$next_jan1" --missing --json \
-    $(lib_args) > "$jqfile" 2>/dev/null || true
+    ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} > "$jqfile" 2>/dev/null || true
   python3 - "$jqfile" "$work" <<'EOF'
 import json, sys
 jpath, work = sys.argv[1], sys.argv[2]
@@ -351,7 +351,7 @@ cmd_retry_missing() {
   say "re-downloading from iCloud (needs Photos running) + exporting..."
   # shellcheck disable=SC2046
   if ! osxphotos export "$retrydir" --uuid-from-file "$missing" --report "$report" \
-      $(osxphotos_args 1) >"$work/retry-missing.export.log" 2>&1; then
+      $(osxphotos_args 1) ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} >"$work/retry-missing.export.log" 2>&1; then
     die "export failed (see $work/retry-missing.export.log)"
   fi
   local n
