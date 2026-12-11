@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Migración iCloud → Immich</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1><i data-lucide="images"></i> Migración iCloud → Immich</h1>
+      <p class="meta" id="meta">Cargando status.json…</p>
+    </div>
+    <button class="btn" id="reload" type="button"><i data-lucide="refresh-cw"></i> Recargar</button>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="ring" id="ring" role="img" aria-label="Progreso global">
+        <div class="ring-inner"><strong id="ring-pct">0%</strong><span>de fotos migradas</span></div>
+      </div>
+      <div class="kpis" id="kpis"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2><i data-lucide="calendar-range"></i> Años</h2>
+        <div class="filters" id="filters" role="group" aria-label="Filtrar años"></div>
+      </div>
+      <div class="years" id="years"></div>
+    </section>
+
+    <section class="two-col">
+      <div>
+        <h2><i data-lucide="triangle-alert"></i> Problemas</h2>
+        <ul class="issues" id="issues"></ul>
+      </div>
+      <div>
+        <h2><i data-lucide="list-checks"></i> Siguientes pasos</h2>
+        <ol class="steps" id="steps"></ol>
+      </div>
+    </section>
+  </main>
+
+  <p class="error" id="error" hidden></p>
+
+  <dialog id="viewer" aria-labelledby="viewer-title">
+    <header class="viewer-head">
+      <h2 id="viewer-title"></h2>
+      <form method="dialog"><button class="btn" aria-label="Cerrar"><i data-lucide="x"></i></button></form>
+    </header>
+    <div class="viewer-main">
+      <button class="nav" id="prev" type="button" aria-label="Anterior"><i data-lucide="chevron-left"></i></button>
+      <div class="stage" id="stage"></div>
+      <button class="nav" id="next" type="button" aria-label="Siguiente"><i data-lucide="chevron-right"></i></button>
+    </div>
+    <div class="caption" id="caption" aria-live="polite"></div>
+    <div class="strip" id="strip"></div>
+  </dialog>
+</body>
+</html>

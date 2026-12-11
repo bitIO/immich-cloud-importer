@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# build-status.sh — write dashboard/status.json (read by dashboard/index.html).
+#   dashboard/build-status.sh          # local state only (fast)
+#   dashboard/build-status.sh --sync   # also refresh Immich comparison (sync-check --all, slow)
+# Reads $EXPORT_ROOT/year-YYYY/ (.state, missing.txt, progress.log), photo counts
+# from osxphotos and, if present, dashboard/sync.json from sync-check.sh --json.
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+LIBRARY="${LIBRARY:-}"
+EXPORT_ROOT="${EXPORT_ROOT:-$HOME/immich-import}"
+LIB_ARGS=(); [ -n "$LIBRARY" ] && LIB_ARGS=(--library "$LIBRARY")
+
+# spinner on stderr while a slow command runs (plain run when stderr is not a terminal)
+spin() {
+  local msg="$1" pid rc=0 i=0 start=$SECONDS
+  local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+  shift
+  if [ ! -t 2 ]; then "$@"; return; fi
+  "$@" & pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    printf '\r\033[K  \033[36m%s\033[0m %s \033[2m%ss\033[0m' "${frames[i]}" "$msg" $((SECONDS - start)) >&2
+    i=$(( (i + 1) % 10 ))  # not ${frames[i++]}: bash 3.2 drops the side effect
+    sleep 0.1
+  done
+  wait "$pid" || rc=$?
+  printf '\r\033[K' >&2
+  return "$rc"
+}
+
+command -v osxphotos >/dev/null 2>&1 \
+  || { printf 'error: missing osxphotos. Install: brew tap RhetTbull/osxphotos && brew install osxphotos\n' >&2; exit 1; }
+
+case "${1:-}" in
+  "") ;;
+  --sync) "$DIR/../sync-check.sh" --all --json "$DIR/sync.json" >/dev/null ;;
+  *) printf 'usage: build-status.sh [--sync]\n' >&2; exit 1 ;;
+esac
+
+YEARS_TXT="$(mktemp)"; trap 'rm -f "$YEARS_TXT"' EXIT
+spin "counting photos per year" osxphotos query --print "{created.year}" --quiet ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} > "$YEARS_TXT" 2>/dev/null
+
+# python reads its script from the heredoc (stdin), so year data goes via a file
+python3 - "$EXPORT_ROOT" "$DIR/sync.json" "$DIR/status.json" "$LIBRARY" "$YEARS_TXT" <<'PYEOF'
+import collections, datetime, json, os, shutil, subprocess, sys, urllib.request
+root, sync_path, out, library, years_txt = sys.argv[1:6]
+today = datetime.date.today()
+
+raw = [l.strip() for l in open(years_txt)]
+counts = collections.Counter(l for l in raw if len(l) == 4 and l.isdigit())
+nodate = sum(1 for l in raw if not (len(l) == 4 and l.isdigit()))
+
+running = set()
+ps = subprocess.run(["pgrep", "-fl", "migrate-year.sh"], capture_output=True, text=True).stdout
+for line in ps.splitlines():
+    for tok in line.split()[1:]:  # first token is the pid
+        if len(tok) == 4 and tok.isdigit():
+            running.add(int(tok))
+
+sync = json.load(open(sync_path)) if os.path.exists(sync_path) else None
+sync_by_year = {y["year"]: y for y in sync["years"]} if sync else {}
+
+def expected_days(y):
+    end = today if y == today.year else datetime.date(y, 12, 31)
+    return (end - datetime.date(y, 1, 1)).days + 1
+
+def mtime(p):
+    return datetime.datetime.fromtimestamp(os.path.getmtime(p)).isoformat(timespec="seconds") if os.path.exists(p) else None
+
+years = []
+for y in sorted(set(counts) | {d[5:] for d in os.listdir(root) if d.startswith("year-")} if os.path.isdir(root) else counts):
+    y = int(y)
+    work = os.path.join(root, f"year-{y}")
+    state = {}
+    if os.path.exists(os.path.join(work, ".state")):
+        for line in open(os.path.join(work, ".state")):
+            parts = line.split()
+            if len(parts) == 2:
+                state[parts[1]] = parts[0]  # a day's last line wins, as in migrate-year.sh
+    missing = []
+    mp = os.path.join(work, "missing.txt")
+    if os.path.exists(mp):
+        for line in open(mp):
+            f = line.rstrip("\n").split("\t")
+            if len(f) >= 3 and f[0] != "uuid":
+                missing.append({"uuid": f[0], "filename": f[1], "date": f[2][:10]})
+    years.append({
+        "year": y,
+        "photos": counts.get(str(y), 0),
+        "started": os.path.exists(os.path.join(work, ".state")),
+        "running": y in running,
+        "days": {
+            "expected": expected_days(y) if y <= today.year else 0,
+            "done": sum(v == "DONE" for v in state.values()),
+            "empty": sum(v == "EMPTY" for v in state.values()),
+            "failed": sorted(d for d, v in state.items() if v == "FAILED"),
+        },
+        "missing": missing,
+        "last_activity": mtime(os.path.join(work, "progress.log")) if state else None,
+        "sync": sync_by_year.get(y),
+    })
+
+# thumbnails for the dashboard viewer, cached in thumbs/ (gitignored):
+# missing-from-Immich -> Photos library derivative; extra-on-Immich -> Immich API
+thumbs = os.path.join(os.path.dirname(out), "thumbs")
+os.makedirs(thumbs, exist_ok=True)
+immich_web, url, key = None, None, None
+auth = os.path.expanduser("~/.config/immich/auth.yml")
+if os.path.exists(auth):
+    conf = dict(l.split(":", 1) for l in open(auth) if ":" in l)
+    url, key = conf.get("url", "").strip(), conf.get("key", "").strip()
+    immich_web = url.removesuffix("/").removesuffix("/api")
+todo = sum(len((yr["sync"] or {}).get(k, [])) for yr in years for k in ("missing", "extra"))
+done_n = 0
+def tick():
+    global done_n
+    done_n += 1
+    if sys.stderr.isatty():
+        print(f"\r\033[K  thumbnails {done_n}/{todo}", end="", file=sys.stderr, flush=True)
+for yr in years:
+    for m in (yr["sync"] or {}).get("missing", []):
+        tick()
+        src, dst = m.pop("thumb", None), os.path.join(thumbs, f"{m['uuid']}.jpeg")
+        if src and os.path.exists(src) and not os.path.exists(dst):
+            shutil.copyfile(src, dst)
+        if os.path.exists(dst):
+            m["thumb"] = f"thumbs/{m['uuid']}.jpeg"
+    for a in (yr["sync"] or {}).get("extra", []):
+        tick()
+        dst = os.path.join(thumbs, f"{a['id']}.webp")
+        if not os.path.exists(dst) and key:
+            try:
+                req = urllib.request.Request(f"{url}/assets/{a['id']}/thumbnail?size=thumbnail", headers={"x-api-key": key})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    data = r.read()
+                open(dst, "wb").write(data)
+            except OSError:
+                pass  # Immich unreachable: viewer shows a placeholder
+        if os.path.exists(dst):
+            a["thumb"] = f"thumbs/{a['id']}.webp"
+
+if todo and sys.stderr.isatty():
+    print(file=sys.stderr)
+json.dump({
+    "immich_web": immich_web,
+    "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
+    "library": library or "(last opened)",
+    "export_root": root,
+    "current_year": today.year,
+    "nodate": nodate,
+    "sync_generated_at": sync["generated_at"] if sync else None,
+    "years": years,
+}, open(out, "w"), indent=1)
+print(f"wrote {out}", file=sys.stderr)
+PYEOF

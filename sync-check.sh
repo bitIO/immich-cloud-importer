@@ -4,21 +4,40 @@
 #   ./sync-check.sh --year 2025
 #   ./sync-check.sh --all
 #   ./sync-check.sh --year 2025 --out report.txt
+#   ./sync-check.sh --all --json sync.json     # machine-readable (dashboard/)
 set -euo pipefail
 
-say() { printf '\033[1m[sync-check]\033[0m %s\n' "$*"; }
+say() { printf '\033[1m[sync-check]\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 require() { command -v "$1" >/dev/null 2>&1 || die "missing '$1'. Install: $2"; }
 # array keeps a path with spaces as one arg; ${LIB_ARGS[@]+...} is bash 3.2-safe under set -u
 LIB_ARGS=(); [ -n "${LIBRARY:-}" ] && LIB_ARGS=(--library "$LIBRARY")
 
-YEAR=""; ALL=0; OUT=""
+# spinner on stderr while a slow command runs (plain run when stderr is not a terminal)
+spin() {
+  local msg="$1" pid rc=0 i=0 start=$SECONDS
+  local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+  shift
+  if [ ! -t 2 ]; then "$@"; return; fi
+  "$@" & pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    printf '\r\033[K  \033[36m%s\033[0m %s \033[2m%ss\033[0m' "${frames[i]}" "$msg" $((SECONDS - start)) >&2
+    i=$(( (i + 1) % 10 ))  # not ${frames[i++]}: bash 3.2 drops the side effect
+    sleep 0.1
+  done
+  wait "$pid" || rc=$?
+  printf '\r\033[K' >&2
+  return "$rc"
+}
+
+YEAR=""; ALL=0; OUT=""; JSON=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --year) [ $# -ge 2 ] || die "--year needs a value"; YEAR="$2"; shift 2 ;;
     --all) ALL=1; shift ;;
     --out) [ $# -ge 2 ] || die "--out needs a value"; OUT="$2"; shift 2 ;;
-    *) die "unknown arg '$1' (use --year YYYY | --all | --out FILE)" ;;
+    --json) [ $# -ge 2 ] || die "--json needs a value"; JSON="$2"; shift 2 ;;
+    *) die "unknown arg '$1' (use --year YYYY | --all | --out FILE | --json FILE)" ;;
   esac
 done
 [ "$ALL" = 1 ] || [ -n "$YEAR" ] || die "usage: sync-check.sh --year YYYY | --all"
@@ -50,17 +69,26 @@ def search(page, size):
 items = []
 page, size = 1, 500
 while True:
-    res = search(page, size)
+    try:
+        res = search(page, size)
+    except OSError as e:  # URLError included
+        sys.exit(f"error: cannot reach Immich at {URL}: {getattr(e, 'reason', e)}\n"
+                 "  (macOS 'No route to host' with ping working = this terminal app lacks\n"
+                 "   System Settings > Privacy & Security > Local Network permission)")
     items += res["items"]
+    if sys.stderr.isatty():
+        print(f"\r\033[K  {len(items)} assets...", end="", file=sys.stderr, flush=True)
     if len(res["items"]) < size:
         break
     page += 1
 json.dump(items, open(out, "w"))
+if sys.stderr.isatty():
+    print("\r\033[K", end="", file=sys.stderr)
 print(f"fetched {len(items)} Immich assets", file=sys.stderr)
 PYEOF
 
 if [ "$ALL" = 1 ]; then
-  photos_years="$(osxphotos query --print "{created.year}" --quiet ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} 2>/dev/null | grep -E '^[0-9]{4}$' || true)"
+  photos_years="$(spin "listing Photos years" osxphotos query --print "{created.year}" --quiet ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} 2>/dev/null | grep -E '^[0-9]{4}$' || true)"
   immich_years="$(python3 - "$TMP/immich.json" <<'PYEOF'
 import json, sys
 items = json.load(open(sys.argv[1]))
@@ -75,18 +103,20 @@ fi
 REPORT=""
 if [ "$ALL" = 1 ]; then
   say "loading full Photos library (one pass)..."
-  osxphotos query --json ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} > "$TMP/photos-all.json" 2>/dev/null
+  spin "loading Photos library (slow)" osxphotos query --json ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} > "$TMP/photos-all.json" 2>/dev/null
 fi
+n_years="$(printf '%s\n' $YEARS | grep -c .)"; i_year=0
 for y in $YEARS; do
-  say "checking year $y..."
+  i_year=$((i_year + 1))
+  say "checking year $y ($i_year/$n_years)..."
   if [ "$ALL" = 1 ]; then
     PHOTOS_JSON="$TMP/photos-all.json"
   else
     next="$(date -j -v+1y -f "%Y-%m-%d" "$y-01-01" +%Y-%m-%d)"
-    osxphotos query --from-date "$y-01-01" --to-date "$next" --json ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} > "$TMP/photos-$y.json" 2>/dev/null
+    spin "loading $y from Photos" osxphotos query --from-date "$y-01-01" --to-date "$next" --json ${LIB_ARGS[@]+"${LIB_ARGS[@]}"} > "$TMP/photos-$y.json" 2>/dev/null
     PHOTOS_JSON="$TMP/photos-$y.json"
   fi
-  REPORT+="$(python3 - "$PHOTOS_JSON" "$TMP/immich.json" "$y" <<'PYEOF'
+  REPORT+="$(python3 - "$PHOTOS_JSON" "$TMP/immich.json" "$y" "$TMP/sync-$y.json" <<'PYEOF'
 import json, re, sys
 photos = json.load(open(sys.argv[1]))
 immich = json.load(open(sys.argv[2]))
@@ -166,9 +196,29 @@ if extra:
         out.append(f"    ... and {len(extra) - 15} more")
 out.append("")
 print("\n".join(out))
+
+json.dump({
+    "year": year, "photos": len(photos), "immich": len(visible), "matched": len(matched_photos),
+    "missing": [{"filename": p.get("original_filename"), "date": (p.get("date_original") or "")[:10],
+                 "uuid": p.get("uuid"), "cloud_only": bool(p.get("ismissing")),
+                 "thumb": (p.get("path_derivatives") or [None])[0]}
+                for p in sorted(missing, key=lambda p: p.get("date_original") or "")],
+    "extra": [{"filename": a.get("originalFileName"), "date": (a.get("localDateTime") or "")[:10],
+               "id": a.get("id")} for a in extra],
+}, open(sys.argv[4], "w"))
 PYEOF
 )"
 done
+
+if [ -n "$JSON" ]; then
+  python3 - "$JSON" "$TMP"/sync-*.json <<'PYEOF'
+import json, sys, datetime
+years = [json.load(open(f)) for f in sys.argv[2:]]
+json.dump({"generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
+           "years": sorted(years, key=lambda y: y["year"])}, open(sys.argv[1], "w"), indent=1)
+PYEOF
+  say "json written to $JSON"
+fi
 
 if [ -n "$OUT" ]; then
   printf '%s' "$REPORT" > "$OUT"

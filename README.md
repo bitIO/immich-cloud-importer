@@ -19,6 +19,7 @@ giant risky operation.
 | `migrate-year.sh` | Fire-and-forget whole-year migration, day by day, backward |
 | `list-years.sh` | Print every year in the library: photo counts + migration status (emoji table) |
 | `sync-check.sh` | Compare a year's assets in Apple Photos vs Immich; report discrepancies + suggested commands |
+| `dashboard/` | Static web dashboard of the migration status (`build-status.sh` → `status.json`) |
 | `.envrc.example` | Template for your local `.envrc` (gitignored — copy it, then edit paths) |
 | `immich-import/` | Working directory for exports, reports, logs (gitignored) |
 
@@ -72,7 +73,14 @@ list-years.sh                         # see what years you have
    **missing from Immich** with a suggested `migrate.sh export --date …` /
    `retry-missing` command per date, and **extra assets on Immich** not present
    in Apple Photos (phone backups / duplicates to review).
-6. **Albums last** — once everything is migrated, do a separate album-only pass
+6. **Dashboard** — a web view of the whole migration (per-year progress,
+   what is on Immich, what is missing, problems with their fix command):
+   ```bash
+   dashboard/build-status.sh            # local state only (fast)
+   dashboard/build-status.sh --sync     # + Immich comparison (sync-check --all --json)
+   python3 -m http.server -d dashboard 8000   # open http://localhost:8000
+   ```
+7. **Albums last** — once everything is migrated, do a separate album-only pass
    (Immich dedupes by hash, so no storage is wasted).
 
 ## `migrate.sh` commands
