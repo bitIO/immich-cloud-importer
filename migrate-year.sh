@@ -98,8 +98,8 @@ failed_days=""
 DAY="$START"
 while [[ "$DAY" > "$JAN1" || "$DAY" == "$JAN1" ]]; do
   st="$(day_state "$DAY")"
-  # an EMPTY day whose export hit iCloud misses was never really empty: redo it
-  if [ "$st" = "DONE" ] || { [ "$st" = "EMPTY" ] && ! had_missing "$DAY"; }; then
+  # a day whose last export hit iCloud misses is incomplete: redo it (upload dedups by hash)
+  if { [ "$st" = "DONE" ] || [ "$st" = "EMPTY" ]; } && ! had_missing "$DAY"; then
     log "$DAY already done ($st), skipping"
     DAY="$(date -j -v-1d -f "%Y-%m-%d" "$DAY" +%Y-%m-%d)"
     continue
