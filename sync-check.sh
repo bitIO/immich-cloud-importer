@@ -117,7 +117,7 @@ for y in $YEARS; do
     PHOTOS_JSON="$TMP/photos-$y.json"
   fi
   REPORT+="$(python3 - "$PHOTOS_JSON" "$TMP/immich.json" "$y" "$TMP/sync-$y.json" <<'PYEOF'
-import json, re, sys
+import json, os, re, sys
 photos = json.load(open(sys.argv[1]))
 immich = json.load(open(sys.argv[2]))
 year = int(sys.argv[3])
@@ -201,7 +201,9 @@ json.dump({
     "year": year, "photos": len(photos), "immich": len(visible), "matched": len(matched_photos),
     "missing": [{"filename": p.get("original_filename"), "date": (p.get("date_original") or "")[:10],
                  "uuid": p.get("uuid"), "cloud_only": bool(p.get("ismissing")),
-                 "thumb": (p.get("path_derivatives") or [None])[0]}
+                 # smallest derivative: the first one is often a full-size render
+                 "thumb": min((x for x in p.get("path_derivatives") or [] if os.path.exists(x)),
+                              key=os.path.getsize, default=None)}
                 for p in sorted(missing, key=lambda p: p.get("date_original") or "")],
     "extra": [{"filename": a.get("originalFileName"), "date": (a.get("localDateTime") or "")[:10],
                "id": a.get("id")} for a in extra],

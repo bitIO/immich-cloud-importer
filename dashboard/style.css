@@ -14,6 +14,7 @@ body {
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 main { max-width: 1200px; margin: 0 auto; padding: 0 24px 64px; display: grid; gap: 32px; }
+main > *, .two-col > *, .issues > li, .steps > li { min-width: 0; } /* long nowrap commands must scroll, not widen the page */
 h1, h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
 h1 { font-size: 1.5rem; }
 h2 { font-size: 1.15rem; margin-bottom: 14px; }
@@ -39,7 +40,7 @@ code { font: 0.85em ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* hero */
 .hero {
-  display: grid; grid-template-columns: auto 1fr; gap: 32px; align-items: center;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 32px; align-items: center;
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px;
 }
 .ring {
@@ -102,7 +103,7 @@ code { font: 0.85em ui-monospace, SFMono-Regular, Menlo, monospace; }
 .chip.bad { color: var(--bad); } .chip.warn { color: var(--warn); } .chip.ok { color: var(--ok); }
 
 /* issues + steps */
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 .issues, .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .issues li, .steps li {
   background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
@@ -117,11 +118,11 @@ code { font: 0.85em ui-monospace, SFMono-Regular, Menlo, monospace; }
 .issues .detail { margin: 10px 0 0; max-height: 260px; overflow: auto; font-size: .82rem; color: var(--muted); }
 .issues .detail div { padding: 2px 0; border-bottom: 1px dashed var(--border); }
 .issues .empty { --c: var(--ok); display: flex; gap: 8px; align-items: center; }
-.steps li { display: grid; gap: 6px; }
+.steps li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .cmd {
   display: flex; align-items: center; gap: 8px; background: var(--bg); border-radius: 8px; padding: 8px 10px;
 }
-.cmd code { flex: 1; overflow-x: auto; white-space: nowrap; }
+.cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
 .copy { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 2px; border-radius: 4px; }
 .copy:hover { color: var(--text); }
 .copy:focus-visible { outline: 2px solid var(--run); }
@@ -172,7 +173,7 @@ code { font: 0.85em ui-monospace, SFMono-Regular, Menlo, monospace; }
 @keyframes pop { 50% { transform: scale(1.3); } }
 
 @media (max-width: 760px) {
-  .hero, .two-col { grid-template-columns: 1fr; }
+  .hero, .two-col { grid-template-columns: minmax(0, 1fr); }
   .ring { margin: 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) {

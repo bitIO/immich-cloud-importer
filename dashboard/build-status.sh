@@ -53,8 +53,10 @@ nodate = sum(1 for l in raw if not (len(l) == 4 and l.isdigit()))
 running = set()
 ps = subprocess.run(["pgrep", "-fl", "migrate-year.sh"], capture_output=True, text=True).stdout
 for line in ps.splitlines():
-    for tok in line.split()[1:]:  # first token is the pid
-        if len(tok) == 4 and tok.isdigit():
+    toks = line.split()
+    # the year right after the script name: a "for y in 2021 2022 ...; do migrate-year.sh $y" wrapper doesn't count
+    for prev, tok in zip(toks, toks[1:]):
+        if prev.endswith("migrate-year.sh") and len(tok) == 4 and tok.isdigit():
             running.add(int(tok))
 
 sync = json.load(open(sync_path)) if os.path.exists(sync_path) else None
@@ -110,6 +112,9 @@ if os.path.exists(auth):
     conf = dict(l.split(":", 1) for l in open(auth) if ":" in l)
     url, key = conf.get("url", "").strip(), conf.get("key", "").strip()
     immich_web = url.removesuffix("/").removesuffix("/api")
+for yr in years:
+    if yr["sync"] and not yr["started"]:
+        yr["sync"]["missing"] = []  # not migrated yet: missing from Immich is expected, not a problem
 todo = sum(len((yr["sync"] or {}).get(k, [])) for yr in years for k in ("missing", "extra"))
 done_n = 0
 def tick():
@@ -121,7 +126,7 @@ for yr in years:
     for m in (yr["sync"] or {}).get("missing", []):
         tick()
         src, dst = m.pop("thumb", None), os.path.join(thumbs, f"{m['uuid']}.jpeg")
-        if src and os.path.exists(src) and not os.path.exists(dst):
+        if src and os.path.exists(src) and (not os.path.exists(dst) or os.path.getsize(dst) != os.path.getsize(src)):
             shutil.copyfile(src, dst)
         if os.path.exists(dst):
             m["thumb"] = f"thumbs/{m['uuid']}.jpeg"
@@ -141,6 +146,11 @@ for yr in years:
 
 if todo and sys.stderr.isatty():
     print(file=sys.stderr)
+used = {os.path.basename(x["thumb"]) for yr in years for k in ("missing", "extra")
+        for x in (yr["sync"] or {}).get(k, []) if x.get("thumb")}
+for f in os.listdir(thumbs):
+    if f not in used:
+        os.remove(os.path.join(thumbs, f))
 json.dump({
     "immich_web": immich_web,
     "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),

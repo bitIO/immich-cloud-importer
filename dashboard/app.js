@@ -160,7 +160,7 @@ function render() {
       y.days.done && `<span class="chip ok">${icon("calendar-check")} ${y.days.done} días con fotos</span>`,
       y.days.failed.length && `<span class="chip bad">${icon("circle-x")} ${y.days.failed.length} fallidos</span>`,
       y.missing.length && `<span class="chip bad">${icon("cloud-off")} ${y.missing.length} sin bajar</span>`,
-      y.sync && `<span class="chip ${y.sync.missing.length ? "bad" : "ok"}">${icon("server")} ${nf.format(y.sync.matched)}/${nf.format(y.sync.photos)} en Immich</span>`,
+      y.sync && y.started && `<span class="chip ${y.sync.missing.length ? "bad" : "ok"}">${icon("server")} ${nf.format(y.sync.matched)}/${nf.format(y.sync.photos)} en Immich</span>`,
       y.sync?.extra.length && `<span class="chip warn">${icon("copy-plus")} ${y.sync.extra.length} extra</span>`,
     ].filter(Boolean).join("");
     return `<article class="year ${y.st.kind === "run" ? "running" : ""}" style="--c:${k.c};--i:${i}">
