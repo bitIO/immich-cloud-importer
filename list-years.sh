@@ -41,9 +41,8 @@ year_status() {
     return
   fi
   local done empty failed processed n_missing expected
-  done="$(grep -c '^DONE ' "$state" || true)"
-  empty="$(grep -c '^EMPTY ' "$state" || true)"
-  failed="$(grep -c '^FAILED ' "$state" || true)"
+  # a day's last line wins (as in migrate-year.sh), so a retried FAILED day stops counting
+  read -r done empty failed < <(awk '{s[$2]=$1} END{for(d in s)c[s[d]]++; print c["DONE"]+0, c["EMPTY"]+0, c["FAILED"]+0}' "$state")
   processed=$((done + empty + failed))
   n_missing=0
   [ -f "$missing" ] && n_missing="$(grep -c . "$missing" || true)"
