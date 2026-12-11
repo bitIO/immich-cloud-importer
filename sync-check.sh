@@ -87,7 +87,7 @@ for y in $YEARS; do
     PHOTOS_JSON="$TMP/photos-$y.json"
   fi
   REPORT+="$(python3 - "$PHOTOS_JSON" "$TMP/immich.json" "$y" <<'PYEOF'
-import json, sys
+import json, re, sys
 photos = json.load(open(sys.argv[1]))
 immich = json.load(open(sys.argv[2]))
 year = int(sys.argv[3])
@@ -100,34 +100,46 @@ year_immich = [a for a in immich
 # expected Immich filenames per Photos asset. Immich lowercases extensions, and
 # edited photos upload as "<base>_edited.<any-ext>" (e.g. _edited.heic from phone
 # backup or _edited.jpeg from osxphotos) — match on the base name.
+# osxphotos renames name clashes to "<base> (N).<ext>": strip that suffix.
+def norm(name):
+    return re.sub(r" \(\d+\)(?=\.[^.]*$|$)", "", name.strip().lower())
+
+assert norm("IMG_5266 (1).HEIC") == "img_5266.heic"
+assert norm("IMG_4383_edited (1).mov") == "img_4383_edited.mov"
+assert norm("Foto (copia).jpg") == "foto (copia).jpg"
+
+# several Photos assets can share a filename: keep them all, one asset each
 expected_exact = {}
 expected_bases = {}
 for p in photos:
-    name = (p.get("original_filename") or "").strip()
+    name = norm(p.get("original_filename") or "")
     if not name:
         continue
-    base = name.rsplit(".", 1)[0].lower()
-    expected_exact.setdefault(name.lower(), p)
-    expected_bases.setdefault(base, p)
+    expected_exact.setdefault(name, []).append(p)
+    expected_bases.setdefault(name.rsplit(".", 1)[0], []).append(p)
 
 matched_photos = set()
 matched_asset_ids = set()
 for a in year_immich:
-    key = (a.get("originalFileName") or "").lower()
-    p = expected_exact.get(key)
-    if p is None and "_edited." in key:
-        p = expected_bases.get(key.split("_edited.", 1)[0])
-    if p is not None:
+    key = norm(a.get("originalFileName") or "")
+    cands = expected_exact.get(key)
+    if not cands and "_edited." in key:
+        cands = expected_bases.get(key.split("_edited.", 1)[0])
+    if cands:
+        # first still-unmatched namesake; extra copies still count as matched
+        p = next((c for c in cands if id(c) not in matched_photos), cands[0])
         matched_photos.add(id(p))
         matched_asset_ids.add(id(a))
 
 missing = [p for p in photos if id(p) not in matched_photos]
-extra = [a for a in year_immich if id(a) not in matched_asset_ids]
+# hidden = Live Photo motion parts: they can match (e.g. *_Lively.mov) but are never "extra"
+visible = [a for a in year_immich if a.get("visibility") != "hidden"]
+extra = [a for a in visible if id(a) not in matched_asset_ids]
 
 out = []
 out.append(f"=== Year {year} ===")
 out.append(f"  Apple Photos assets:  {len(photos)}")
-out.append(f"  Immich assets:        {len(year_immich)}")
+out.append(f"  Immich assets:        {len(visible)}")
 out.append(f"  Matched:              {len(matched_photos)}")
 out.append(f"  Missing from Immich:  {len(missing)}")
 out.append(f"  Extra on Immich:      {len(extra)}")

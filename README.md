@@ -66,7 +66,9 @@ list-years.sh                         # see what years you have
    ```
    It pulls every asset from Immich (via the API, using the key from `auth.yml`)
    and matches them against Apple Photos by filename (case-insensitive, handles
-   `_edited.*` variants and phone-backup copies). The report lists assets
+   `_edited.*` variants, osxphotos `name (1).ext` clash renames, several photos
+   sharing one filename, and phone-backup copies). Hidden Live Photo video parts
+   are never reported as extra. The report lists assets
    **missing from Immich** with a suggested `migrate.sh export --date …` /
    `retry-missing` command per date, and **extra assets on Immich** not present
    in Apple Photos (phone backups / duplicates to review).
