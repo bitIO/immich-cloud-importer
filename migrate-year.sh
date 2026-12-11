@@ -36,6 +36,9 @@ osxphotos_args() {
 }
 
 # count media files (skip .osxphotos db, XMP sidecars, .DS_Store)
+# osxphotos found photos for the day but could not download them from iCloud
+had_missing() { grep -qE 'missing: [1-9]' "$WORK/$1.export.log" 2>/dev/null; }
+
 count_media() { find "$1" -type f ! -name '.*' ! -iname '*.xmp' 2>/dev/null | wc -l | tr -d ' '; }
 
 # empty the Trash with a real rm (aliased/trash-aware shells won't free space)
@@ -95,7 +98,8 @@ failed_days=""
 DAY="$START"
 while [[ "$DAY" > "$JAN1" || "$DAY" == "$JAN1" ]]; do
   st="$(day_state "$DAY")"
-  if [ "$st" = "DONE" ] || [ "$st" = "EMPTY" ]; then
+  # an EMPTY day whose export hit iCloud misses was never really empty: redo it
+  if [ "$st" = "DONE" ] || { [ "$st" = "EMPTY" ] && ! had_missing "$DAY"; }; then
     log "$DAY already done ($st), skipping"
     DAY="$(date -j -v-1d -f "%Y-%m-%d" "$DAY" +%Y-%m-%d)"
     continue
@@ -121,6 +125,10 @@ while [[ "$DAY" > "$JAN1" || "$DAY" == "$JAN1" ]]; do
     fi
 
     n="$(count_media "$daydir")"
+    if [ "$n" -eq 0 ] && had_missing "$DAY"; then
+      log "$DAY attempt $attempt/$RETRIES: photos found but none downloaded from iCloud"
+      continue
+    fi
     if [ "$n" -eq 0 ]; then
       log "$DAY no photos"
       rmrf "$daydir"
@@ -163,6 +171,9 @@ while [[ "$DAY" > "$JAN1" || "$DAY" == "$JAN1" ]]; do
 
   DAY="$(date -j -v-1d -f "%Y-%m-%d" "$DAY" +%Y-%m-%d)"
 done
+
+# a dry run must not overwrite the last real report or missing.txt
+[ "$DRY" = 1 ] && { say "dry run: report.txt and missing.txt left untouched"; exit 0; }
 
 # ---- report -----------------------------------------------------------------
 FINISHED="$(now)"
