@@ -70,7 +70,11 @@ list-years.sh                         # see what years you have
    and matches them against Apple Photos by filename (case-insensitive, handles
    `_edited.*` variants, osxphotos `name (1).ext` clash renames, several photos
    sharing one filename, and phone-backup copies). Hidden Live Photo video parts
-   are never reported as extra. The report lists assets
+   are never reported as extra. Accents are compared Unicode-normalized; duplicates
+   inside Apple Photos (same name and second) count once, as Immich stores them
+   once; and a photo not found by name is confirmed by file hash (SHA-1 vs Immich
+   checksum), which catches placeholder dates like 2001-01-01. Burst frames that
+   Photos hides show up as extra. The report lists assets
    **missing from Immich** with a suggested `migrate.sh export --date …` /
    `retry-missing` command per date, and **extra assets on Immich** not present
    in Apple Photos (phone backups / duplicates to review).

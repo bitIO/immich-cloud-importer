@@ -117,7 +117,7 @@ for y in $YEARS; do
     PHOTOS_JSON="$TMP/photos-$y.json"
   fi
   REPORT+="$(python3 - "$PHOTOS_JSON" "$TMP/immich.json" "$y" "$TMP/sync-$y.json" <<'PYEOF'
-import json, os, re, sys
+import base64, hashlib, json, os, re, sys, unicodedata
 photos = json.load(open(sys.argv[1]))
 immich = json.load(open(sys.argv[2]))
 year = int(sys.argv[3])
@@ -130,36 +130,72 @@ year_immich = [a for a in immich
 # expected Immich filenames per Photos asset. Immich lowercases extensions, and
 # edited photos upload as "<base>_edited.<any-ext>" (e.g. _edited.heic from phone
 # backup or _edited.jpeg from osxphotos) — match on the base name.
-# osxphotos renames name clashes to "<base> (N).<ext>": strip that suffix.
-def norm(name):
-    return re.sub(r" \(\d+\)(?=\.[^.]*$|$)", "", name.strip().lower())
+# Names are NFC-normalized: Photos and Immich store accents differently (NFC vs NFD).
+def clean(name):
+    return unicodedata.normalize("NFC", name).strip().lower()
 
-assert norm("IMG_5266 (1).HEIC") == "img_5266.heic"
-assert norm("IMG_4383_edited (1).mov") == "img_4383_edited.mov"
-assert norm("Foto (copia).jpg") == "foto (copia).jpg"
+# osxphotos renames export clashes to "<base> (N).<ext>": strip that suffix, but
+# only as a fallback, since originals like "20070217 (59).JPG" carry one too.
+def strip_clash(name):
+    return re.sub(r" \(\d+\)(?=\.[^.]*$|$)", "", name)
+
+assert strip_clash("img_5266 (1).heic") == "img_5266.heic"
+assert strip_clash("img_4383_edited (1).mov") == "img_4383_edited.mov"
+assert strip_clash("foto (copia).jpg") == "foto (copia).jpg"
+assert clean("He\u0301ctor.JPG") == clean("H\u00e9ctor.jpg")
 
 # several Photos assets can share a filename: keep them all, one asset each
 expected_exact = {}
 expected_bases = {}
 for p in photos:
-    name = norm(p.get("original_filename") or "")
+    name = clean(p.get("original_filename") or "")
     if not name:
         continue
     expected_exact.setdefault(name, []).append(p)
     expected_bases.setdefault(name.rsplit(".", 1)[0], []).append(p)
 
+def candidates(key):
+    for k in (key, strip_clash(key)):
+        if k in expected_exact:
+            return expected_exact[k]
+        if "_edited." in k and k.split("_edited.", 1)[0] in expected_bases:
+            return expected_bases[k.split("_edited.", 1)[0]]
+    return None
+
 matched_photos = set()
 matched_asset_ids = set()
 for a in year_immich:
-    key = norm(a.get("originalFileName") or "")
-    cands = expected_exact.get(key)
-    if not cands and "_edited." in key:
-        cands = expected_bases.get(key.split("_edited.", 1)[0])
+    cands = candidates(clean(a.get("originalFileName") or ""))
     if cands:
         # first still-unmatched namesake; extra copies still count as matched
         p = next((c for c in cands if id(c) not in matched_photos), cands[0])
         matched_photos.add(id(p))
         matched_asset_ids.add(id(a))
+
+# duplicates inside Apple Photos (same name, same second) upload as one file:
+# Immich dedups by hash, so a matched twin covers them
+def twin_key(p):
+    return (clean(p.get("original_filename") or ""), (p.get("date_original") or "")[:19])
+matched_twins = {twin_key(p) for p in photos if id(p) in matched_photos}
+photo_dups = [p for p in photos if id(p) not in matched_photos and twin_key(p) in matched_twins]
+matched_photos.update(id(p) for p in photo_dups)
+
+# still unmatched: maybe in Immich under another date/name (e.g. Photos shows a
+# 2001-01-01 placeholder, Immich the EXIF date). Confirm by file hash, not by name.
+immich_sums = {a.get("checksum") for a in immich if a.get("checksum")}
+def in_immich_by_hash(p):
+    for k in ("path_edited", "path"):
+        f = p.get(k)
+        if f and os.path.isfile(f):
+            h = hashlib.sha1()
+            with open(f, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            if base64.b64encode(h.digest()).decode() in immich_sums:
+                return True
+    return False
+elsewhere = [p for p in photos if id(p) not in matched_photos and in_immich_by_hash(p)]
+matched_photos.update(id(p) for p in elsewhere)
 
 missing = [p for p in photos if id(p) not in matched_photos]
 # hidden = Live Photo motion parts: they can match (e.g. *_Lively.mov) but are never "extra"
@@ -173,6 +209,10 @@ out.append(f"  Immich assets:        {len(visible)}")
 out.append(f"  Matched:              {len(matched_photos)}")
 out.append(f"  Missing from Immich:  {len(missing)}")
 out.append(f"  Extra on Immich:      {len(extra)}")
+if photo_dups:
+    out.append(f"  (incl. {len(photo_dups)} duplicates inside Apple Photos, stored once in Immich)")
+if elsewhere:
+    out.append(f"  (incl. {len(elsewhere)} found in Immich by file hash under another date/name)")
 if missing:
     out.append("")
     out.append(f"  Missing from Immich ({len(missing)}):")
