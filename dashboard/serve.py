@@ -44,6 +44,11 @@ def save(uuid, date):
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        # files change under the page (build-status.sh, edits): always revalidate
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def do_POST(self):
         if self.path != "/api/dates":
             return self.send_error(404)

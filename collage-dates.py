@@ -19,6 +19,7 @@ Read-only: it never changes the library or Immich.
 
     ./collage-dates.py               # +-10 days around each hint
     ./collage-dates.py --days 30     # wider window if a collage finds nothing
+    ./collage-dates.py --days 30 --only IMG_6857.JPG   # redo one collage, keep the others
 """
 import argparse, datetime, json, os, subprocess, sys
 
@@ -29,6 +30,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 STATUS = os.path.join(DIR, "dashboard", "status.json")
 OUT = os.path.join(DIR, "dashboard", "collage.json")
 MIN_INLIERS = 30   # RANSAC inliers for a piece to count as found (false matches seen at 15-26)
+MAYBE_INLIERS = 15 # weaker matches are kept as "possible", for the user to judge by eye
 SIDE = 1024        # images are compared at most this big (speed)
 
 sift = cv2.SIFT_create(nfeatures=1500)
@@ -74,7 +76,7 @@ def pieces(path):
 def inliers(piece, cand):
     (kp, des), (kc, dc) = piece, cand
     good = [m for m, n in (p for p in matcher.knnMatch(des, dc, k=2) if len(p) == 2) if m.distance < 0.75 * n.distance]
-    if len(good) < MIN_INLIERS:
+    if len(good) < MAYBE_INLIERS:
         return 0
     src = np.float32([kp[m.queryIdx].pt for m in good])
     dst = np.float32([kc[m.trainIdx].pt for m in good])
@@ -102,14 +104,20 @@ assert windows([{"date": "2016-02-21T11:27"}, {"date": "2016-02-20T17:52"}], 10)
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--days", type=int, default=10, help="search window around each hint (default 10)")
+    ap.add_argument("--only", action="append", metavar="FILENAME", help="only this collage (repeatable); other results are kept")
     args = ap.parse_args()
 
     fixes = json.load(open(STATUS)).get("date_fixes", []) if os.path.exists(STATUS) else []
     if not fixes:
         sys.exit("no placeholder-date photos in dashboard/status.json (run dashboard/build-status.sh)")
+    if args.only:
+        fixes = [f for f in fixes if f["filename"] in args.only]
+        if not fixes:
+            sys.exit(f"--only: none of {args.only} is a placeholder-date photo")
     originals = {p["uuid"]: p for p in osxphotos_json(*[a for f in fixes for a in ("--uuid", f["uuid"])])}
     cache = {}  # candidate uuid -> features, shared by collages with overlapping windows
-    results = {}
+    # with --only, keep what earlier runs found for the other collages
+    results = json.load(open(OUT)) if args.only and os.path.exists(OUT) else {}
     for f in fixes:
         src = originals.get(f["uuid"], {})
         path = src.get("path_edited") or src.get("path")
@@ -117,7 +125,7 @@ def main():
             say(f"{f['filename']}: skipped ({'no local original' if f['hints'] else 'no date hints'})")
             continue
         parts = pieces(path)
-        found = [None] * len(parts)  # best (inliers, candidate) per piece
+        found = [[] for _ in parts]  # (inliers, candidate) per piece, best first
         for a, b in windows(f["hints"], args.days):
             for c in osxphotos_json("--from-date", a.isoformat(), "--to-date", b.isoformat(), "--only-photos"):
                 if c["uuid"] == f["uuid"] or (c.get("date") or "")[:4] < "1975":
@@ -131,16 +139,27 @@ def main():
                     continue
                 for i, part in enumerate(parts):
                     n = inliers(part, (kc, dc))
-                    if n >= MIN_INLIERS and (found[i] is None or n > found[i][0]):
-                        found[i] = (n, c)
-        matches = [{"filename": c["original_filename"], "uuid": c["uuid"], "date": c["date"][:19], "inliers": n}
-                   for n, c in (x for x in found if x)]
-        if matches:
+                    if n >= MAYBE_INLIERS:
+                        found[i] = sorted(found[i] + [(n, c)], key=lambda x: -x[0])[:3]
+        item = lambda n, c: {"filename": c["original_filename"], "uuid": c["uuid"], "date": c["date"][:19], "inliers": n}
+        # confirmed: each piece's best candidate if strong enough
+        matches = [item(*best[0]) for best in found if best and best[0][0] >= MIN_INLIERS]
+        # possible: the other candidates, strongest first, one entry per photo
+        seen = {m["uuid"] for m in matches}
+        maybe = []
+        for n, c in sorted((x for best in found for x in best), key=lambda x: -x[0]):
+            if c["uuid"] not in seen:
+                seen.add(c["uuid"])
+                maybe.append(item(n, c))
+        maybe = maybe[:8]
+        if matches or maybe:
             # the collage was made after every photo in it
-            date = max(m["date"] for m in matches)
-            results[f["uuid"]] = {"date": date, "pieces": len(parts), "matches": matches}
-            say(f"{f['filename']}: {len(matches)}/{len(parts)} pieces found -> {date[:16]}")
+            date = max(m["date"] for m in matches) if matches else None
+            results[f["uuid"]] = {"date": date, "pieces": len(parts), "matches": matches, "maybe": maybe}
+            say(f"{f['filename']}: {len(matches)}/{len(parts)} pieces found"
+                + (f" -> {date[:16]}" if date else "") + (f", {len(maybe)} possible" if maybe else ""))
         else:
+            results.pop(f["uuid"], None)
             say(f"{f['filename']}: {len(parts)} pieces, no match (try --days 30)")
     with open(OUT + ".tmp", "w") as fh:
         json.dump(results, fh, indent=1)

@@ -102,7 +102,7 @@ the Immich comparison.
 | File | Purpose |
 |------|---------|
 | `build-status.sh` | Builds `status.json` (and, with `--sync`, `sync.json` + `thumbs/`) |
-| `collage.json` | Written by `../collage-dates.py`: dates found from each collage's source photos (gitignored) |
+| `collage.json` | Written by `../collage-dates.py`: per collage, the confirmed source photos (`matches`), weaker `maybe` ones and the probable date (gitignored) |
 | `serve.py` | Local server: the dashboard + `POST /api/dates` → `dates.json` (applied by `../fix-dates.sh`) |
 | `index.html` | Page layout and viewer `<dialog>` |
 | `style.css` | Dark theme, animations (respects `prefers-reduced-motion`) |

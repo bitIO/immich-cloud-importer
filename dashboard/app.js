@@ -224,10 +224,7 @@ function renderFixes() {
         <span class="meta">Ahora: ${esc(wall(f.date))}</span>
         <label for="${id}">Fecha real</label>
         <input type="datetime-local" id="${id}" name="date" value="${esc(val)}" min="1900-01-01T00:00" max="${max}" required>
-        ${f.collage ? `<div class="hints collage" role="group" aria-label="Fecha por las fotos del collage">
-          <button class="chip ok" type="button" data-hint="${esc(f.collage.date)}">${icon("puzzle")} Collage: ${esc(wall(f.collage.date))}
-            · ${f.collage.matches.length}/${f.collage.pieces} piezas</button>
-          <span class="meta">${f.collage.matches.map((m) => `${esc(m.filename)} ${esc(wall(m.date))}`).join(" · ")}</span></div>` : ""}
+        ${f.collage ? collageBlock(f, i) : ""}
         ${f.hints.length ? `<div class="hints" role="group" aria-label="Pistas de fecha">${f.hints.map((h) =>
           `<button class="chip" type="button" data-hint="${esc(h.date)}">${esc(h.filename)} · ${esc(wall(h.date))}</button>`).join("")}</div>` : ""}
         <div class="fix-actions">
@@ -239,6 +236,39 @@ function renderFixes() {
     </form>`;
   }).join("");
   $("dates-cmd").innerHTML = set ? cmd("./fix-dates.sh") + cmd("./fix-dates.sh --live") : "";
+}
+
+// photos recognised inside a collage: confirmed (>= 30 matching points) and possible (15-29)
+const collageSources = (f) => [
+  ...f.collage.matches.map((m) => ({ ...m, sure: true })),
+  ...(f.collage.maybe || []).map((m) => ({ ...m, sure: false })),
+];
+const days = (list) => [...new Set(list.map((m) => m.date.slice(0, 10)))].sort();
+
+function collageBlock(f, i) {
+  const c = f.collage;
+  const maybeDays = days((c.maybe || []).filter((m) => !c.date || m.date.slice(0, 10) !== c.date.slice(0, 10)));
+  return `<div class="collage" role="group" aria-label="Fotos reconocidas en el collage">
+    ${c.date ? `<button class="chip ok" type="button" data-hint="${esc(c.date)}">${icon("puzzle")} Fecha probable: ${esc(wall(c.date))}
+      · ${c.matches.length}/${c.pieces} piezas</button>` : `<span class="meta">${icon("puzzle")} Ninguna pieza confirmada</span>`}
+    ${maybeDays.length ? `<div class="hints"><span class="meta">${c.date ? "Otras fechas posibles:" : "Fechas posibles:"}</span>${maybeDays.map((d) =>
+      `<button class="chip warn" type="button" data-hint="${esc(d)}T12:00">${esc(d)}</button>`).join("")}</div>` : ""}
+    <ul class="sources">${collageSources(f).map((m, j) => `<li class="${m.sure ? "sure" : "maybe"}">
+      <button class="src-thumb" type="button" data-src-view="${i}:${j}" aria-label="Ver ${esc(m.filename)} junto al collage">${m.thumb
+        ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : icon("image-off")}</button>
+      <button class="src-date" type="button" data-hint="${esc(m.date)}" title="Usar esta fecha · ${esc(m.filename)} · ${m.inliers} puntos${m.sure ? "" : " (posible)"}">${esc(m.date.slice(0, 10))}<br>${esc(m.date.slice(11, 16))}</button>
+    </li>`).join("")}</ul>
+  </div>`;
+}
+
+// viewer: the collage first, then the photos found in it, to compare by eye
+function openSources(i, j) {
+  const f = state.data.date_fixes[i];
+  const photos = [{ thumb: f.thumb, title: f.filename, sub: "el collage" },
+    ...collageSources(f).map((m) => ({ thumb: m.thumb, title: m.filename,
+      sub: `${wall(m.date)} · ${m.inliers} puntos · ${m.sure ? "pieza reconocida" : "posible"}` }))];
+  openViewer({ title: `${f.filename}: fotos del collage`, photos });
+  showPhoto(j + 1);
 }
 
 async function saveDate(form, date) {
@@ -334,6 +364,8 @@ document.addEventListener("click", (e) => {
   if (h) { const input = h.closest("form").elements.date; input.value = h.dataset.hint.slice(0, 16); input.focus(); }
   const fv = e.target.closest("[data-fix-view]");
   if (fv) { openViewer({ title: "Fechas por corregir", photos: fixPhotos() }); showPhoto(+fv.dataset.fixView); }
+  const sv = e.target.closest("[data-src-view]");
+  if (sv) { const [i, j] = sv.dataset.srcView.split(":").map(Number); openSources(i, j); }
   const cl = e.target.closest("[data-clear]");
   if (cl) saveDate(cl.closest("form"), null);
   const v = e.target.closest("[data-view]");

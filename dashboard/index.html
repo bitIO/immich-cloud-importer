@@ -40,8 +40,9 @@
       </div>
       <p class="detail">Fotos con fecha comodín (1970). Pon la fecha real y guarda; luego
         <code>./fix-dates.sh --live</code> la escribe en Photos y en Immich y sube solo esas fotos.
-        Las pistas son fotos con número de cámara cercano; la verde (si hay) sale de reconocer
-        las fotos que forman el collage (<code>./collage-dates.py</code>).</p>
+        Las miniaturas son las fotos reconocidas dentro de cada collage (<code>./collage-dates.py</code>):
+        borde verde = pieza confirmada, discontinuo ámbar = posible. Púlsalas para compararlas con el collage;
+        su fecha (o la «Fecha probable») rellena el campo. Las demás pistas son fotos con número de cámara cercano.</p>
       <div class="fixes" id="fixes"></div>
       <div id="dates-cmd"></div>
     </section>

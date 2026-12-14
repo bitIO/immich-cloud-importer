@@ -93,7 +93,10 @@ list-years.sh                         # see what years you have
    `./collage-dates.py` (needs [`uv`](https://docs.astral.sh/uv/)) splits each one
    along its white lines, finds every piece among the library photos taken around
    the hints (SIFT features + RANSAC, so crops, rotation and filters are fine) and
-   suggests the newest source photo's date as a green hint. Pick a date and save (needs
+   suggests the newest source photo's date. The dashboard shows the photos it
+   recognised (green = confirmed piece, ≥30 matching points; dashed amber =
+   possible, 15–29) next to the collage, with their dates. Redo one collage with a
+   wider window: `./collage-dates.py --days 30 --only IMG_6857.JPG`. Pick a date and save (needs
    `dashboard/serve.py`, which stores it in `dashboard/dates.json`), then:
    ```bash
    ./fix-dates.sh            # dry run

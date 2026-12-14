@@ -183,11 +183,24 @@ for p in sorted(odd, key=lambda p: p["original_filename"]):
                        "thumb": f"thumbs/{p['uuid']}.jpeg" if os.path.exists(dst) else None,
                        "hints": hints, "collage": collage.get(p["uuid"])})
 
+# thumbnails of the photos recognised inside each collage (confirmed and possible)
+srcs = [m for f in date_fixes if f["collage"] for k in ("matches", "maybe") for m in f["collage"].get(k, [])]
+if srcs:
+    deriv = {p["uuid"]: p.get("path_derivatives") or []
+             for p in oxp_json(*[a for u in {m["uuid"] for m in srcs} for a in ("--uuid", u)])}
+    for m in srcs:
+        src = next((x for x in deriv.get(m["uuid"], []) if os.path.exists(x)), None)
+        dst = os.path.join(thumbs, f"{m['uuid']}.jpeg")
+        if src and not os.path.exists(dst):
+            shutil.copyfile(src, dst)
+        m["thumb"] = f"thumbs/{m['uuid']}.jpeg" if os.path.exists(dst) else None
+
 if todo and sys.stderr.isatty():
     print(file=sys.stderr)
 used = {os.path.basename(x["thumb"]) for yr in years for k in ("missing", "extra")
         for x in (yr["sync"] or {}).get(k, []) if x.get("thumb")}
 used |= {os.path.basename(f["thumb"]) for f in date_fixes if f["thumb"]}
+used |= {os.path.basename(m["thumb"]) for m in srcs if m.get("thumb")}
 for f in os.listdir(thumbs):
     if f not in used:
         os.remove(os.path.join(thumbs, f))
