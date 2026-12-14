@@ -8,7 +8,7 @@ Guidance for coding agents working in this repo. User-facing docs live in
 Bash tooling (with inline Python) to migrate an Apple Photos / iCloud library to
 a self-hosted Immich server, on macOS: `osxphotos` exports, `@immich/cli`
 uploads. Scripts: `migrate.sh`, `migrate-year.sh`, `list-years.sh`,
-`sync-check.sh`, plus a static web dashboard in `dashboard/`.
+`sync-check.sh`, `fix-dates.sh`, `sync-albums.sh`, plus a static web dashboard in `dashboard/`.
 
 ## Real data — be careful
 
@@ -53,7 +53,7 @@ uploads. Scripts: `migrate.sh`, `migrate-year.sh`, `list-years.sh`,
 No test suite. Before committing:
 
 ```bash
-bash -n migrate.sh migrate-year.sh list-years.sh sync-check.sh fix-dates.sh dashboard/build-status.sh
+bash -n migrate.sh migrate-year.sh list-years.sh sync-check.sh fix-dates.sh sync-albums.sh dashboard/build-status.sh
 node --check dashboard/app.js
 python3 -c 'import runpy; runpy.run_path("dashboard/serve.py")'   # runs its asserts
 python3 -c 'import ast; ast.parse(open("collage-dates.py").read())'   # numpy/opencv come from uv: syntax only

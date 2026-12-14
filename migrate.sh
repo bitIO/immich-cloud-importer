@@ -97,8 +97,8 @@ Notes:
   - macOS 26/Tahoe is only partially supported by osxphotos; shared albums
     may not be readable. Verify with `doctor`.
   - The export DB in each batch folder makes re-runs incremental.
-  - Album pass later: export with --directory "{folder_album}", then
-    `immich upload --albums`; Immich dedups so photos aren't duplicated.
+  - Albums: once everything is uploaded, run ./sync-albums.sh [--live]
+    (matches uploaded photos, downloads nothing).
 EOF
 }
 

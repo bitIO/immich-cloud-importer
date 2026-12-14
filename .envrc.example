@@ -39,5 +39,6 @@ show_command "./sync-check.sh --year 2025" "check Photos vs Immich (missing/extr
 show_command "dashboard/build-status.sh --sync" "refresh web dashboard (serve: python3 dashboard/serve.py)"
 show_command "./collage-dates.py [--days 30]" "date 1970 collages from their source photos (read-only)"
 show_command "./fix-dates.sh [--live]"   "apply 1970-photo dates picked in the dashboard (Photos + Immich)"
+show_command "./sync-albums.sh [--live]" "recreate Photos albums on Immich (no download)"
 
 printf '\n'

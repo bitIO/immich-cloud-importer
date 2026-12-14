@@ -21,6 +21,7 @@ giant risky operation.
 | `sync-check.sh` | Compare a year's assets in Apple Photos vs Immich; report discrepancies + suggested commands |
 | `collage-dates.py` | Find the date of 1970 collages by recognising their source photos in the library (read-only; run with `uv`) |
 | `fix-dates.sh` | Apply dates picked in the dashboard to placeholder-date (1970) photos: Photos + Immich, uploads only those |
+| `sync-albums.sh` | Recreate the Apple Photos albums on Immich from already-uploaded photos (no download) |
 | `dashboard/` | Static web dashboard of the migration status — see [`dashboard/README.md`](dashboard/README.md) |
 | `AGENTS.md` | Conventions and safety notes for coding agents working on this repo |
 | `.envrc.example` | Template for your local `.envrc` (gitignored — copy it, then edit paths) |
@@ -105,8 +106,14 @@ list-years.sh                         # see what years you have
    It changes the date **in the Photos library too**, uploads only those photos
    and sets `dateTimeOriginal` on Immich (verified afterwards). Applied photos
    leave `dates.json`; failed ones stay for a retry.
-8. **Albums last** — once everything is migrated, do a separate album-only pass
-   (Immich dedupes by hash, so no storage is wasted).
+8. **Albums last** — once everything is migrated, recreate the Photos albums on Immich:
+   ```bash
+   ./sync-albums.sh          # dry run: albums, photos found, photos to add
+   ./sync-albums.sh --live   # create missing albums and add the photos
+   ```
+   It downloads nothing: each album photo is matched to its Immich asset by name and
+   date (by file hash as a fallback). Folders become part of the name
+   (`Hockey/2018 - Benfica` → `Hockey · 2018 - Benfica`). Rerunning only adds what is missing.
 
 ## `migrate.sh` commands
 
