@@ -129,6 +129,7 @@ existing = {a["albumName"]: a["id"] for a in api("GET", "/albums")}
 total_add = 0
 unmatched = []
 motion = 0
+rows = []  # (album, in Photos, expected on Immich, to add)
 for name in sorted(albums):
     ps = albums[name]
     ids, seen = [], set()
@@ -143,8 +144,7 @@ for name in sorted(albums):
     have = {a["id"] for a in search(albumIds=[existing[name]])} if name in existing else set()
     add = [i for i in ids if i not in have]
     total_add += len(add)
-    state = "exists" if name in existing else "new"
-    print(f"  {name}: {len(ps)} in Photos, {len(ids)} found on Immich, {len(add)} to add ({state})")
+    rows.append((name, len(ps), len(ids), len(add)))
     if not LIVE or not ids:
         continue
     if name not in existing:
@@ -155,9 +155,31 @@ for name in sorted(albums):
         if bad:
             sys.exit(f"error adding to {name}: {bad[:3]}")
 
+# report: re-read the albums from Immich so "now" is what the server really holds
+now = {a["albumName"]: a.get("assetCount", 0) for a in api("GET", "/albums")}
+w = max(len(r[0]) for r in rows)
+print(f"{'album':<{w}}  {'Photos':>6}  {'expect':>6}  {'Immich':>6}  {'to add':>6}  status")
+bad = 0
+for name, n_photos, expected, n_add in rows:
+    got = now.get(name)
+    if got is None:
+        status = "missing album" if expected else "empty, skipped"
+    elif got == expected:
+        status = "ok"
+    elif got < expected:
+        status = f"{expected - got} missing"
+    else:
+        status = f"{got - expected} extra (added on Immich?)"
+    if LIVE and status not in ("ok", "empty, skipped") and not status.endswith("?)"):
+        bad += 1
+    print(f"{name:<{w}}  {n_photos:>6}  {expected:>6}  {'-' if got is None else got:>6}  {n_add:>6}  {status}")
+print("Photos > expect: duplicates inside Photos (one Immich asset), Live Photo videos or not found")
+
 print(f"\n{'added' if LIVE else 'would add'} {total_add} photos; {len(unmatched)} not found on Immich")
 if motion:
     print(f"({motion} Live Photo videos skipped: Immich keeps them inside their still photo)")
 for name, p in unmatched:
     print(f"    {name}: {p.get('original_filename')}  {(p.get('date_original') or '')[:16]}  {p.get('uuid')}")
+if bad:
+    sys.exit(f"{bad} album(s) on Immich do not match the expected count")
 PYEOF

@@ -114,6 +114,9 @@ list-years.sh                         # see what years you have
    It downloads nothing: each album photo is matched to its Immich asset by name and
    date (by file hash as a fallback). Folders become part of the name
    (`Hockey/2018 - Benfica` → `Hockey · 2018 - Benfica`). Rerunning only adds what is missing.
+   It ends with a table per album: photos in Photos, expected on Immich, what Immich
+   holds now (re-read from the server) and a status (`ok`, `N missing`, `N extra`).
+   `--live` exits non-zero if an album still lacks photos.
 
 ## `migrate.sh` commands
 
