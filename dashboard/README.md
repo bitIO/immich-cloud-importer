@@ -12,8 +12,14 @@ via unpkg (needs internet).
 ```bash
 dashboard/build-status.sh            # local state only (~15 s)
 dashboard/build-status.sh --sync     # + Immich comparison and thumbnails (several minutes)
-python3 -m http.server -d dashboard 8000   # open http://localhost:8000
+python3 dashboard/serve.py                 # open http://localhost:8000 (localhost only)
 ```
+
+`serve.py` serves the folder like `python3 -m http.server` and adds one endpoint,
+`POST /api/dates`, used by *Fechas por corregir* to save a photo's real date in
+`dates.json` (gitignored). It only accepts JSON, photos listed in `status.json`
+`date_fixes`, and wall-clock dates from 1900 to this year. A plain
+`http.server` still shows everything; only saving dates needs `serve.py`.
 
 Opening `index.html` directly does not work: `fetch("status.json")` is blocked
 over `file://`, so the folder must be served. Press **Recargar** after re-running
@@ -96,6 +102,7 @@ the Immich comparison.
 | File | Purpose |
 |------|---------|
 | `build-status.sh` | Builds `status.json` (and, with `--sync`, `sync.json` + `thumbs/`) |
+| `serve.py` | Local server: the dashboard + `POST /api/dates` → `dates.json` (applied by `../fix-dates.sh`) |
 | `index.html` | Page layout and viewer `<dialog>` |
 | `style.css` | Dark theme, animations (respects `prefers-reduced-motion`) |
 | `app.js` | Status rules, rendering, viewer; `console.assert` self-checks at load |

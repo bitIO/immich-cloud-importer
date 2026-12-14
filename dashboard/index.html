@@ -33,6 +33,18 @@
       <div class="years" id="years"></div>
     </section>
 
+    <section id="dates-section" hidden aria-labelledby="dates-title">
+      <div class="section-head">
+        <h2 id="dates-title"><i data-lucide="calendar-clock"></i> Fechas por corregir</h2>
+        <span class="meta" id="dates-count"></span>
+      </div>
+      <p class="detail">Fotos con fecha comodín (1970). Pon la fecha real y guarda; luego
+        <code>./fix-dates.sh --live</code> la escribe en Photos y en Immich y sube solo esas fotos.
+        Las pistas son fotos con número de cámara cercano.</p>
+      <div class="fixes" id="fixes"></div>
+      <div id="dates-cmd"></div>
+    </section>
+
     <section class="two-col">
       <div>
         <h2><i data-lucide="triangle-alert"></i> Problemas</h2>

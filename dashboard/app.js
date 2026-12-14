@@ -66,7 +66,7 @@ const ago = (iso) => {
 const cmd = (text) =>
   `<div class="cmd"><code>${esc(text)}</code><button class="copy" type="button" aria-label="Copiar comando" data-copy="${esc(text)}">${icon("copy")}</button></div>`;
 
-let state = { data: null, filter: "all", sets: [], view: null };
+let state = { data: null, filter: "all", sets: [], view: null, dates: {} };
 
 // photo objects for the viewer: { thumb, title, sub, href }
 const photoMissing = (m, why) => ({ thumb: m.thumb, title: m.filename, sub: `${m.date} · ${why}` });
@@ -97,7 +97,7 @@ function render() {
   for (const y of years) {
     if (y.st.info.startsWith("fecha")) {
       issues.push({ c: "var(--warn)", icon: "calendar-x", title: `${y.year}: ${nf.format(y.photos)} fotos con ${y.st.info}`,
-        cmds: ["./migrate.sh review"] });
+        note: d.date_fixes?.length ? "Corrígelas en «Fechas por corregir»." : undefined, cmds: ["./migrate.sh review"] });
     }
     if (y.days.failed.length) {
       issues.push({ c: "var(--bad)", icon: "circle-x", title: `${y.year}: ${y.days.failed.length} día(s) fallidos`,
@@ -196,8 +196,75 @@ function render() {
   if (byKind("ok").length === years.length) steps.unshift({ t: "¡Todo migrado! Último paso: los álbumes", c: "./migrate.sh upload --path <export-de-albumes> --albums --live" });
   $("steps").innerHTML = steps.map((s, i) => `<li style="--i:${i}"><span>${esc(s.t)}</span>${s.c ? cmd(s.c) : ""}</li>`).join("");
 
+  renderFixes();
   window.lucide?.createIcons();
 }
+
+// ---- placeholder-date photos: pick a real date, saved by serve.py into dates.json
+// Dates stay wall-clock strings ("YYYY-MM-DDTHH:MM"), as <input type=datetime-local> gives them.
+const wall = (s) => String(s ?? "").slice(0, 16).replace("T", " ");
+const fixPhotos = () => (state.data.date_fixes || []).map((f) =>
+  ({ thumb: f.thumb, title: f.filename, sub: state.dates[f.uuid] ? `nueva fecha: ${wall(state.dates[f.uuid])}` : "sin fecha real" }));
+
+function renderFixes() {
+  const fixes = state.data.date_fixes || [];
+  $("dates-section").hidden = !fixes.length;
+  if (!fixes.length) return;
+  const set = Object.keys(state.dates).filter((u) => fixes.some((f) => f.uuid === u)).length;
+  $("dates-count").textContent = `${set} de ${fixes.length} con fecha nueva`;
+  const max = `${state.data.current_year}-12-31T23:59`;
+  $("fixes").innerHTML = fixes.map((f, i) => {
+    const id = `date-${f.uuid}`;
+    const val = (state.dates[f.uuid] || "").slice(0, 16);
+    return `<form class="fix ${val ? "has-date" : ""}" data-uuid="${esc(f.uuid)}" style="--i:${i}">
+      <button class="fix-thumb" type="button" data-fix-view="${i}" aria-label="Ver ${esc(f.filename)} en grande">${f.thumb
+        ? `<img src="${esc(f.thumb)}" alt="" loading="lazy">` : icon("image-off")}</button>
+      <div class="fix-body">
+        <strong>${esc(f.filename)}</strong>
+        <span class="meta">Ahora: ${esc(wall(f.date))}</span>
+        <label for="${id}">Fecha real</label>
+        <input type="datetime-local" id="${id}" name="date" value="${esc(val)}" min="1900-01-01T00:00" max="${max}" required>
+        ${f.hints.length ? `<div class="hints" role="group" aria-label="Pistas de fecha">${f.hints.map((h) =>
+          `<button class="chip" type="button" data-hint="${esc(h.date)}">${esc(h.filename)} · ${esc(wall(h.date))}</button>`).join("")}</div>` : ""}
+        <div class="fix-actions">
+          <button class="btn" type="submit">${icon("save")} Guardar fecha</button>
+          ${val ? `<button class="btn" type="button" data-clear>${icon("undo-2")} Quitar</button>` : ""}
+        </div>
+        <p class="fix-status" role="status"></p>
+      </div>
+    </form>`;
+  }).join("");
+  $("dates-cmd").innerHTML = set ? cmd("./fix-dates.sh") + cmd("./fix-dates.sh --live") : "";
+}
+
+async function saveDate(form, date) {
+  const status = form.querySelector(".fix-status");
+  const btn = form.querySelector("[type=submit]");
+  btn.disabled = true;
+  try {
+    const res = await fetch("api/dates", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uuid: form.dataset.uuid, date }) });
+    if (res.status === 405 || res.status === 501) throw new Error("abre el dashboard con: python3 dashboard/serve.py");
+    const out = await res.json();
+    if (!out.ok) throw new Error(out.message);
+    if (out.date) state.dates[form.dataset.uuid] = out.date; else delete state.dates[form.dataset.uuid];
+    renderFixes();
+    window.lucide?.createIcons();
+    const again = $("fixes").querySelector(`[data-uuid="${form.dataset.uuid}"]`);
+    again.querySelector(".fix-status").textContent = out.date ? `Guardada: ${wall(out.date)}` : "Fecha quitada";
+    again.querySelector("input").focus();
+  } catch (e) {
+    status.textContent = `No se pudo guardar: ${e.message}`;
+    btn.disabled = false;
+  }
+}
+
+document.addEventListener("submit", (e) => {
+  const form = e.target.closest("form.fix");
+  if (!form) return;
+  e.preventDefault();
+  saveDate(form, form.elements.date.value);
+});
 
 async function load() {
   $("reload").classList.remove("spin"); void $("reload").offsetWidth; $("reload").classList.add("spin");
@@ -205,6 +272,9 @@ async function load() {
     const res = await fetch(`status.json?t=${Date.now()}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     state.data = await res.json();
+    // dates.json only exists once a date was saved (served by serve.py from the same folder)
+    const dr = await fetch(`dates.json?t=${Date.now()}`);
+    state.dates = dr.ok ? await dr.json() : {};
     $("error").hidden = true;
     render();
   } catch (e) {
@@ -256,6 +326,12 @@ $("viewer").addEventListener("click", (e) => {
 });
 
 document.addEventListener("click", (e) => {
+  const h = e.target.closest("[data-hint]");
+  if (h) { const input = h.closest("form").elements.date; input.value = h.dataset.hint.slice(0, 16); input.focus(); }
+  const fv = e.target.closest("[data-fix-view]");
+  if (fv) { openViewer({ title: "Fechas por corregir", photos: fixPhotos() }); showPhoto(+fv.dataset.fixView); }
+  const cl = e.target.closest("[data-clear]");
+  if (cl) saveDate(cl.closest("form"), null);
   const v = e.target.closest("[data-view]");
   if (v) openViewer(state.sets[+v.dataset.view]);
   const f = e.target.closest("[data-filter]");

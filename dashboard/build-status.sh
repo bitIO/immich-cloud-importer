@@ -42,7 +42,7 @@ spin "counting photos per year" osxphotos query --print "{created.year}" --quiet
 
 # python reads its script from the heredoc (stdin), so year data goes via a file
 python3 - "$EXPORT_ROOT" "$DIR/sync.json" "$DIR/status.json" "$LIBRARY" "$YEARS_TXT" <<'PYEOF'
-import collections, datetime, json, os, shutil, subprocess, sys, urllib.request
+import collections, datetime, json, os, re, shutil, subprocess, sys, urllib.request
 root, sync_path, out, library, years_txt = sys.argv[1:6]
 today = datetime.date.today()
 
@@ -144,10 +144,47 @@ for yr in years:
         if os.path.exists(dst):
             a["thumb"] = f"thumbs/{a['id']}.webp"
 
+# photos with a placeholder date (before 1975, e.g. 1970-01-01): the dashboard lets
+# the user pick a real date (saved by serve.py in dates.json, applied by fix-dates.sh)
+lib = ["--library", library] if library else []
+def oxp_json(*args):
+    r = subprocess.run(["osxphotos", "query", "--json", *lib, *args], capture_output=True, text=True)
+    return json.loads(r.stdout or "[]")
+odd = oxp_json("--to-date", "1975-01-01")
+# hint: camera counters run in sequence, so IMG_4293/IMG_4295 date IMG_4294
+SEQ = re.compile(r"^(.*?)(\d{4})\.\w+$")
+assert SEQ.match("IMG_4294.JPG").groups() == ("IMG_", "4294")
+prefixes = sorted({m[1] + m[2][:3] for p in odd if (m := SEQ.match(p["original_filename"]))})
+near = [n for n in oxp_json(*[a for x in prefixes for a in ("--name", x)])
+        if (n.get("date") or "")[:4] >= "1975"] if prefixes else []
+date_fixes = []
+for p in sorted(odd, key=lambda p: p["original_filename"]):
+    hints, m = [], SEQ.match(p["original_filename"])
+    if m:
+        cands = []
+        for n in near:
+            k = SEQ.match(n["original_filename"])
+            same_ext = n["original_filename"].rsplit(".", 1)[-1].lower() == p["original_filename"].rsplit(".", 1)[-1].lower()
+            if k and k[1] == m[1] and same_ext and abs(int(k[2]) - int(m[2])) <= 10:
+                cands.append((abs(int(k[2]) - int(m[2])), n["date"][:16], n["original_filename"]))
+        for _, d, f in sorted(cands):
+            if d[:10] not in {h["date"][:10] for h in hints}:
+                hints.append({"filename": f, "date": d})
+            if len(hints) == 3:
+                break
+    src = next((x for x in p.get("path_derivatives") or [] if os.path.exists(x)), None)
+    dst = os.path.join(thumbs, f"{p['uuid']}.jpeg")
+    if src and not os.path.exists(dst):
+        shutil.copyfile(src, dst)
+    date_fixes.append({"uuid": p["uuid"], "filename": p["original_filename"], "date": p["date"][:19],
+                       "thumb": f"thumbs/{p['uuid']}.jpeg" if os.path.exists(dst) else None,
+                       "hints": hints})
+
 if todo and sys.stderr.isatty():
     print(file=sys.stderr)
 used = {os.path.basename(x["thumb"]) for yr in years for k in ("missing", "extra")
         for x in (yr["sync"] or {}).get(k, []) if x.get("thumb")}
+used |= {os.path.basename(f["thumb"]) for f in date_fixes if f["thumb"]}
 for f in os.listdir(thumbs):
     if f not in used:
         os.remove(os.path.join(thumbs, f))
@@ -160,6 +197,7 @@ json.dump({
     "nodate": nodate,
     "sync_generated_at": sync["generated_at"] if sync else None,
     "years": years,
+    "date_fixes": date_fixes,
 }, open(out, "w"), indent=1)
 print(f"wrote {out}", file=sys.stderr)
 PYEOF

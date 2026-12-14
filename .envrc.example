@@ -36,6 +36,7 @@ show_command "./migrate-year.sh 2024"   "fire-and-forget whole year (day by day)
 show_command "./migrate-year.sh 2026 --dry-run" "preview the day-by-day plan"
 show_command "./list-years.sh"          "years + photo counts + migration status"
 show_command "./sync-check.sh --year 2025" "check Photos vs Immich (missing/extra)"
-show_command "dashboard/build-status.sh --sync" "refresh web dashboard (serve: python3 -m http.server -d dashboard)"
+show_command "dashboard/build-status.sh --sync" "refresh web dashboard (serve: python3 dashboard/serve.py)"
+show_command "./fix-dates.sh [--live]"   "apply 1970-photo dates picked in the dashboard (Photos + Immich)"
 
 printf '\n'

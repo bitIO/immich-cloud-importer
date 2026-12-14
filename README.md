@@ -19,6 +19,7 @@ giant risky operation.
 | `migrate-year.sh` | Fire-and-forget whole-year migration, day by day, backward |
 | `list-years.sh` | Print every year in the library: photo counts + migration status (emoji table) |
 | `sync-check.sh` | Compare a year's assets in Apple Photos vs Immich; report discrepancies + suggested commands |
+| `fix-dates.sh` | Apply dates picked in the dashboard to placeholder-date (1970) photos: Photos + Immich, uploads only those |
 | `dashboard/` | Static web dashboard of the migration status — see [`dashboard/README.md`](dashboard/README.md) |
 | `AGENTS.md` | Conventions and safety notes for coding agents working on this repo |
 | `.envrc.example` | Template for your local `.envrc` (gitignored — copy it, then edit paths) |
@@ -83,9 +84,20 @@ list-years.sh                         # see what years you have
    ```bash
    dashboard/build-status.sh            # local state only (fast)
    dashboard/build-status.sh --sync     # + Immich comparison (sync-check --all --json)
-   python3 -m http.server -d dashboard 8000   # open http://localhost:8000
+   python3 dashboard/serve.py           # open http://localhost:8000
    ```
-7. **Albums last** — once everything is migrated, do a separate album-only pass
+7. **Fix placeholder dates** — photos dated 1970-01-01 (no real date) are listed
+   in the dashboard under *Fechas por corregir*, with a thumbnail and date hints
+   from photos with a nearby camera number. Pick a date and save (needs
+   `dashboard/serve.py`, which stores it in `dashboard/dates.json`), then:
+   ```bash
+   ./fix-dates.sh            # dry run
+   ./fix-dates.sh --live     # Photos (osxphotos timewarp) + export + upload + Immich date
+   ```
+   It changes the date **in the Photos library too**, uploads only those photos
+   and sets `dateTimeOriginal` on Immich (verified afterwards). Applied photos
+   leave `dates.json`; failed ones stay for a retry.
+8. **Albums last** — once everything is migrated, do a separate album-only pass
    (Immich dedupes by hash, so no storage is wasted).
 
 ## `migrate.sh` commands

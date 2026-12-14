@@ -15,7 +15,10 @@ uploads. Scripts: `migrate.sh`, `migrate-year.sh`, `list-years.sh`,
 - The library and the export root are real (`LIBRARY`, `EXPORT_ROOT` in
   `.envrc`, gitignored). Never modify the Photos library. `migrate-year.sh`
   deletes local export folders and empties `~/.Trash` with real `rm`; do not run
-  it (or `migrate.sh upload --live`) unless the user asks.
+  it (or `migrate.sh upload --live`) unless the user asks. The one exception to
+  "never modify the library" is `fix-dates.sh --live`, which the user runs to
+  set real dates on placeholder-date photos (`osxphotos timewarp`): never run it
+  yourself.
 - Migrations may be running while you work (`pgrep -fl migrate-year.sh`). Bash
   reads a script while executing it, so **editing a running script in place
   breaks the run**. Write to a temp file and `mv`/`os.replace` it over the
@@ -40,7 +43,8 @@ uploads. Scripts: `migrate.sh`, `migrate-year.sh`, `list-years.sh`,
   day's last line wins); `missing.txt` is TSV `uuid filename date` with a
   header line.
 - Generated or personal files stay out of git: `.envrc`, `immich-import/`,
-  `*.log`, `dashboard/status.json`, `dashboard/sync.json`, `dashboard/thumbs/`.
+  `*.log`, `dashboard/status.json`, `dashboard/sync.json`, `dashboard/thumbs/`,
+  `dashboard/dates.json`.
 - Dashboard: no framework, no build. Status rules in `app.js` mirror
   `list-years.sh`; change both together.
 
@@ -49,13 +53,14 @@ uploads. Scripts: `migrate.sh`, `migrate-year.sh`, `list-years.sh`,
 No test suite. Before committing:
 
 ```bash
-bash -n migrate.sh migrate-year.sh list-years.sh sync-check.sh dashboard/build-status.sh
+bash -n migrate.sh migrate-year.sh list-years.sh sync-check.sh fix-dates.sh dashboard/build-status.sh
 node --check dashboard/app.js
+python3 -c 'import runpy; runpy.run_path("dashboard/serve.py")'   # runs its asserts
 ```
 
 Self-checks: `assert`s inside `sync-check.sh`'s Python, `console.assert` in
 `dashboard/app.js` (open the browser console). To view the dashboard:
-`python3 -m http.server -d dashboard 8765` (it cannot be opened via `file://`).
+`python3 dashboard/serve.py 8765` (it cannot be opened via `file://`).
 
 `osxphotos query --json` over the whole library takes minutes; run it in the
 background.
