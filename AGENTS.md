@@ -44,7 +44,7 @@ uploads. Scripts: `migrate.sh`, `migrate-year.sh`, `list-years.sh`,
   header line.
 - Generated or personal files stay out of git: `.envrc`, `immich-import/`,
   `*.log`, `dashboard/status.json`, `dashboard/sync.json`, `dashboard/thumbs/`,
-  `dashboard/dates.json`.
+  `dashboard/dates.json`, `dashboard/collage.json`.
 - Dashboard: no framework, no build. Status rules in `app.js` mirror
   `list-years.sh`; change both together.
 
@@ -56,6 +56,7 @@ No test suite. Before committing:
 bash -n migrate.sh migrate-year.sh list-years.sh sync-check.sh fix-dates.sh dashboard/build-status.sh
 node --check dashboard/app.js
 python3 -c 'import runpy; runpy.run_path("dashboard/serve.py")'   # runs its asserts
+python3 -c 'import ast; ast.parse(open("collage-dates.py").read())'   # numpy/opencv come from uv: syntax only
 ```
 
 Self-checks: `assert`s inside `sync-check.sh`'s Python, `console.assert` in

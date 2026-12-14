@@ -224,6 +224,10 @@ function renderFixes() {
         <span class="meta">Ahora: ${esc(wall(f.date))}</span>
         <label for="${id}">Fecha real</label>
         <input type="datetime-local" id="${id}" name="date" value="${esc(val)}" min="1900-01-01T00:00" max="${max}" required>
+        ${f.collage ? `<div class="hints collage" role="group" aria-label="Fecha por las fotos del collage">
+          <button class="chip ok" type="button" data-hint="${esc(f.collage.date)}">${icon("puzzle")} Collage: ${esc(wall(f.collage.date))}
+            · ${f.collage.matches.length}/${f.collage.pieces} piezas</button>
+          <span class="meta">${f.collage.matches.map((m) => `${esc(m.filename)} ${esc(wall(m.date))}`).join(" · ")}</span></div>` : ""}
         ${f.hints.length ? `<div class="hints" role="group" aria-label="Pistas de fecha">${f.hints.map((h) =>
           `<button class="chip" type="button" data-hint="${esc(h.date)}">${esc(h.filename)} · ${esc(wall(h.date))}</button>`).join("")}</div>` : ""}
         <div class="fix-actions">

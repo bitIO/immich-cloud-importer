@@ -187,6 +187,9 @@ code { font: 0.85em ui-monospace, SFMono-Regular, Menlo, monospace; }
 .hints { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .hints .chip { border: 1px solid var(--border); cursor: pointer; font: inherit; font-size: .75rem; }
 .hints .chip:hover { color: var(--text); }
+.hints.collage { flex-direction: column; align-items: flex-start; }
+.hints.collage .chip { border-color: var(--ok); }
+.hints.collage .meta { font-size: .75rem; margin: 0; }
 .fix-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .fix-status { margin: 0; min-height: 1.2em; font-size: .85rem; color: var(--muted); }
 

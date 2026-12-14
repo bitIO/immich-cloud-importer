@@ -151,6 +151,9 @@ def oxp_json(*args):
     r = subprocess.run(["osxphotos", "query", "--json", *lib, *args], capture_output=True, text=True)
     return json.loads(r.stdout or "[]")
 odd = oxp_json("--to-date", "1975-01-01")
+# dates found by ../collage-dates.py (source photos recognised inside each collage)
+cpath = os.path.join(os.path.dirname(out), "collage.json")
+collage = json.load(open(cpath)) if os.path.exists(cpath) else {}
 # hint: camera counters run in sequence, so IMG_4293/IMG_4295 date IMG_4294
 SEQ = re.compile(r"^(.*?)(\d{4})\.\w+$")
 assert SEQ.match("IMG_4294.JPG").groups() == ("IMG_", "4294")
@@ -165,7 +168,7 @@ for p in sorted(odd, key=lambda p: p["original_filename"]):
         for n in near:
             k = SEQ.match(n["original_filename"])
             same_ext = n["original_filename"].rsplit(".", 1)[-1].lower() == p["original_filename"].rsplit(".", 1)[-1].lower()
-            if k and k[1] == m[1] and same_ext and abs(int(k[2]) - int(m[2])) <= 10:
+            if k and k[1] == m[1] and same_ext and abs(int(k[2]) - int(m[2])) <= 30:
                 cands.append((abs(int(k[2]) - int(m[2])), n["date"][:16], n["original_filename"]))
         for _, d, f in sorted(cands):
             if d[:10] not in {h["date"][:10] for h in hints}:
@@ -178,7 +181,7 @@ for p in sorted(odd, key=lambda p: p["original_filename"]):
         shutil.copyfile(src, dst)
     date_fixes.append({"uuid": p["uuid"], "filename": p["original_filename"], "date": p["date"][:19],
                        "thumb": f"thumbs/{p['uuid']}.jpeg" if os.path.exists(dst) else None,
-                       "hints": hints})
+                       "hints": hints, "collage": collage.get(p["uuid"])})
 
 if todo and sys.stderr.isatty():
     print(file=sys.stderr)
