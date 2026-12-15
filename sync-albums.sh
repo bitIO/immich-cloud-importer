@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sync-albums.sh — recreate the Apple Photos albums on Immich, using the photos
+# sync-albums.sh — recreate the Apple Photos albums and favorites on Immich, using the photos
 # already uploaded (nothing is downloaded or uploaded). Safe to rerun: existing
 # albums are reused and photos already in them are skipped.
 #   ./sync-albums.sh           # dry run: what would be created/added
@@ -77,7 +77,9 @@ def album_name(info):
 assert album_name({"folder_names": ["Hockey"], "title": "2018 - Benfica"}) == "Hockey · 2018 - Benfica"
 assert album_name({"folder_names": [], "title": "WhatsApp"}) == "WhatsApp"
 
-photos = [p for p in json.load(open(photos_json)) if p.get("album_info") and not p.get("intrash")]
+library = [p for p in json.load(open(photos_json)) if not p.get("intrash")]
+photos = [p for p in library if p.get("album_info")]
+favorites = [p for p in library if p.get("favorite")]
 albums = {}  # name -> list of photos
 for p in photos:
     for info in p["album_info"]:
@@ -180,6 +182,28 @@ if motion:
     print(f"({motion} Live Photo videos skipped: Immich keeps them inside their still photo)")
 for name, p in unmatched:
     print(f"    {name}: {p.get('original_filename')}  {(p.get('date_original') or '')[:16]}  {p.get('uuid')}")
+# favorites: Photos "favorite" -> Immich isFavorite (Immich's Favorites page)
+fav_ids, fav_unmatched = set(), []
+for p in favorites:
+    a = find(p)
+    if a is None:
+        fav_unmatched.append(p)
+    elif a.get("visibility") != "hidden":
+        fav_ids.add(a["id"])
+already = {a["id"] for a in immich if a.get("isFavorite")}
+to_fav = sorted(fav_ids - already)
+if LIVE:
+    for i in range(0, len(to_fav), 500):
+        api("PUT", "/assets", {"ids": to_fav[i:i + 500], "isFavorite": True})
+    already = {a["id"] for a in search(isFavorite=True)}
+missing_fav = len(fav_ids - already)
+print(f"\nFavorites: {len(favorites)} in Photos, {len(fav_ids)} expected, "
+      f"{len(fav_ids & already)} favorite on Immich now, {len(to_fav)} {'set' if LIVE else 'to set'}"
+      f" -> {'ok' if not missing_fav else f'{missing_fav} missing'}")
+for p in fav_unmatched:
+    print(f"    not found: {p.get('original_filename')}  {(p.get('date_original') or '')[:16]}  {p.get('uuid')}")
+if LIVE and missing_fav:
+    bad += 1
 if bad:
-    sys.exit(f"{bad} album(s) on Immich do not match the expected count")
+    sys.exit(f"{bad} album(s) or the favorites on Immich do not match the expected count")
 PYEOF

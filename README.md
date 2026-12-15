@@ -21,7 +21,7 @@ giant risky operation.
 | `sync-check.sh` | Compare a year's assets in Apple Photos vs Immich; report discrepancies + suggested commands |
 | `collage-dates.py` | Find the date of 1970 collages by recognising their source photos in the library (read-only; run with `uv`) |
 | `fix-dates.sh` | Apply dates picked in the dashboard to placeholder-date (1970) photos: Photos + Immich, uploads only those |
-| `sync-albums.sh` | Recreate the Apple Photos albums on Immich from already-uploaded photos (no download) |
+| `sync-albums.sh` | Recreate the Apple Photos albums and favorites on Immich from already-uploaded photos (no download) |
 | `dashboard/` | Static web dashboard of the migration status — see [`dashboard/README.md`](dashboard/README.md) |
 | `AGENTS.md` | Conventions and safety notes for coding agents working on this repo |
 | `.envrc.example` | Template for your local `.envrc` (gitignored — copy it, then edit paths) |
@@ -116,7 +116,8 @@ list-years.sh                         # see what years you have
    (`Hockey/2018 - Benfica` → `Hockey · 2018 - Benfica`). Rerunning only adds what is missing.
    It ends with a table per album: photos in Photos, expected on Immich, what Immich
    holds now (re-read from the server) and a status (`ok`, `N missing`, `N extra`).
-   `--live` exits non-zero if an album still lacks photos.
+   It also marks Photos favorites as favorites on Immich (and reports them).
+   `--live` exits non-zero if an album or the favorites still lack photos.
 
 ## `migrate.sh` commands
 
