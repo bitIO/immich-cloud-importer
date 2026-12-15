@@ -46,7 +46,8 @@ def api(method, path, body=None):
         headers={"x-api-key": KEY, "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
-            return json.load(r)
+            raw = r.read()
+            return json.loads(raw) if raw else None  # PUT /assets answers 204, no body
     except OSError as e:
         sys.exit(f"error: {method} {path}: {getattr(e, 'reason', e)}")
 
