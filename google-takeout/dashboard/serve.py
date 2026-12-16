@@ -3,23 +3,33 @@
 
   GET  /thumbs/<sha1>.jpg              -> thumbnail made on demand from the zip (sips / ffmpeg), cached
   GET  /immich-thumbs/<asset id>.webp  -> Immich's thumbnail of a "probable" match (API key stays here)
+  GET  /media/<sha1>                   -> the Takeout file itself, for the viewer (HEIC etc. -> JPEG), with Range
+  GET  /immich-media/<asset id>[?video=1] -> Immich preview (photo) or playable video, proxied with Range
+  GET  /api/asset/<asset id>           -> a few fields of the Immich asset (size, resolution, camera)
+  POST /api/decide {"id": sha1, "choice": ...} -> dashboard/decisions.json (google|immich|both|upload|discard|null)
   POST /api/run {"job": "scan"}        -> runs ../takeout.py scan, output in dashboard/job.log
   GET  /api/job                        -> {job, running, rc, log}
 
     python3 dashboard/serve.py [port]      # default 8002, localhost only
 """
-import functools, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, urllib.request, zipfile
+import functools, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, urllib.error, urllib.request, zipfile
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 TAKEOUT_PY = os.path.join(DIR, "..", "takeout.py")
-STATUS, LOG, THUMBS = (os.path.join(DIR, f) for f in ("status.json", "job.log", "thumbs"))
+STATUS, LOG, THUMBS, MEDIA, DECISIONS = (os.path.join(DIR, f) for f in ("status.json", "job.log", "thumbs", "media", "decisions.json"))
 THUMB = re.compile(r"^/thumbs/([0-9a-f]{40})\.jpg$")
 ITHUMB = re.compile(r"^/immich-thumbs/([0-9a-f-]{36})\.webp$")
+MEDIA_RE = re.compile(r"^/media/([0-9a-f]{40})$")
+IMEDIA_RE = re.compile(r"^/immich-media/([0-9a-f-]{36})$")
+ASSET_RE = re.compile(r"^/api/asset/([0-9a-f-]{36})$")
+CHOICES = ("google", "immich", "both", "upload", "discard", None)
+BROWSER_IMG = {".jpg", ".jpeg", ".png", ".gif", ".webp"}  # anything else (HEIC, TIFF, BMP, no ext) -> JPEG
 AUTH = os.path.expanduser("~/.config/immich/auth.yml")
 JOBS = {"scan": ["scan"]}  # the web can only run these
 lock = threading.Lock()
 job = {"job": None, "proc": None, "rc": None}
 _src = {"mtime": None, "map": {}, "assets": set()}
+_file_locks = {}
 
 
 def sources():
@@ -36,6 +46,125 @@ def sources():
         except (OSError, ValueError, KeyError):
             _src.update(mtime=None, map={}, assets=set())
         return _src["map"]
+
+
+def immich(path, headers=None):
+    conf = dict(l.split(":", 1) for l in open(AUTH) if ":" in l)
+    req = urllib.request.Request(conf["url"].strip().rstrip("/") + path, headers={"x-api-key": conf["key"].strip(), **(headers or {})})
+    return urllib.request.urlopen(req, timeout=60)
+
+
+def known_asset(asset_id):
+    sources()
+    return asset_id in _src["assets"]
+
+
+def asset_info(asset_id):
+    with immich(f"/assets/{asset_id}") as r:
+        a = json.load(r)
+    e = a.get("exifInfo") or {}
+    return {"type": a.get("type"), "name": a.get("originalFileName"), "date": a.get("fileCreatedAt"),
+            "size": e.get("fileSizeInByte"), "width": e.get("exifImageWidth"), "height": e.get("exifImageHeight"),
+            "camera": " ".join(x for x in (e.get("make"), e.get("model")) if x) or None,
+            "live_video": a.get("livePhotoVideoId"), "path": a.get("originalPath")}
+
+
+def file_lock(key):
+    with lock:
+        return _file_locks.setdefault(key, threading.Lock())
+
+
+def playable(path):
+    """Browsers play H.264 in MP4/MOV; anything else (HEVC, AVI, MPEG-2...) is converted once to H.264 next to it."""
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+                            "-of", "csv=p=0", path], capture_output=True, text=True, timeout=60)
+    if probe.stdout.strip() == "h264" and path.lower().endswith((".mp4", ".mov", ".m4v")):
+        return path
+    out = os.path.splitext(path)[0] + ".h264.mp4"
+    with file_lock(out):
+        if not os.path.exists(out):
+            tmp = out + ".tmp.mp4"
+            base = ["ffmpeg", "-v", "error", "-y", "-i", path, "-map", "0:v:0", "-map", "0:a:0?", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-movflags", "+faststart"]
+            # hardware encoder first (fast on Apple silicon), software x264 if it refuses the input
+            if subprocess.run(base + ["-c:v", "h264_videotoolbox", "-b:v", "8M", tmp], capture_output=True, timeout=1800).returncode:
+                subprocess.run(base + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", tmp],
+                               capture_output=True, timeout=1800, check=True)
+            os.replace(tmp, out)
+    return out
+
+
+def immich_video_file(asset_id):
+    """Download Immich's playable video once (a photo's Live Photo part is its own hidden video asset)."""
+    info = asset_info(asset_id)
+    vid = asset_id if info["type"] == "VIDEO" else info["live_video"]
+    if not vid:
+        return None
+    dst = os.path.join(MEDIA, f"immich-{vid}.mov")
+    with file_lock(dst):
+        if not os.path.exists(dst):
+            os.makedirs(MEDIA, exist_ok=True)
+            with immich(f"/assets/{vid}/video/playback") as r, open(dst + ".tmp", "wb") as o:
+                shutil.copyfileobj(r, o, 1 << 20)
+            os.replace(dst + ".tmp", dst)
+    if os.path.getsize(dst) < 4096:
+        raise ValueError(f"roto en Immich ({os.path.getsize(dst)} bytes)")
+    return playable(dst)
+
+
+def media_file(sha1):
+    """Extract a Takeout file once into dashboard/media/ (fixed name), converting photos browsers can't show."""
+    src = sources().get(sha1)
+    if not src or src[2] == "other":
+        return None
+    zpath, member, kind = src
+    ext = os.path.splitext(member)[1].lower()
+    ext = ext if kind == "video" or ext in BROWSER_IMG else ".jpg"
+    dst = os.path.join(MEDIA, sha1 + ext)
+    with file_lock(sha1):  # a video player sends several Range requests at once
+        if os.path.exists(dst):
+            return playable(dst) if kind == "video" else dst
+        os.makedirs(MEDIA, exist_ok=True)
+        # extracted file is untrusted: own empty dir, fixed name; inside MEDIA so os.replace is atomic
+        with tempfile.TemporaryDirectory(dir=MEDIA, prefix=".tmp-") as tmp:
+            raw = os.path.join(tmp, "in" + os.path.splitext(member)[1][:8])
+            with zipfile.ZipFile(zpath) as zf, zf.open(member) as f, open(raw, "wb") as o:
+                shutil.copyfileobj(f, o)
+            if kind == "image" and os.path.splitext(member)[1].lower() not in BROWSER_IMG:
+                out = os.path.join(tmp, "out.jpg")
+                subprocess.run(["sips", "-s", "format", "jpeg", raw, "--out", out], capture_output=True, timeout=120, check=True)
+                raw = out
+            os.replace(raw, dst)
+    return playable(dst) if kind == "video" else dst
+
+
+def parse_range(header, size):
+    """'bytes=a-b' -> (start, end) inclusive, None for no/invalid range."""
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
+    if not m or not (m[1] or m[2]):
+        return None
+    start, end = (int(m[1]), int(m[2]) if m[2] else size - 1) if m[1] else (max(size - int(m[2]), 0), size - 1)
+    return (start, min(end, size - 1)) if start <= end and start < size else None
+
+
+assert parse_range("bytes=0-", 10) == (0, 9) and parse_range("bytes=2-4", 10) == (2, 4)
+assert parse_range("bytes=-3", 10) == (7, 9) and parse_range("bytes=20-", 10) is None and parse_range(None, 10) is None
+
+
+def set_decision(sha1, choice):
+    with lock:
+        try:
+            with open(DECISIONS) as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        if choice:
+            d[sha1] = choice
+        else:
+            d.pop(sha1, None)
+        with open(DECISIONS + ".tmp", "w") as f:
+            json.dump(d, f, indent=1, sort_keys=True)
+        os.replace(DECISIONS + ".tmp", DECISIONS)  # atomic: takeout.py never reads a half-written file
 
 
 def immich_thumb(asset_id):
@@ -102,7 +231,7 @@ def job_state():
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
-        if not self.path.startswith(("/thumbs/", "/immich-thumbs/")):
+        if not self.path.startswith(("/thumbs/", "/immich-thumbs/", "/media/", "/immich-media/")):
             self.send_header("Cache-Control", "no-cache")  # status.json changes under the page
         super().end_headers()
 
@@ -110,8 +239,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/job":
             return self.reply(200, "ok", **job_state())
-        if path in ("/cache.json", "/job.log"):
+        if path in ("/cache.json", "/job.log") or path.startswith("/media/") and not MEDIA_RE.match(path):
             return self.send_error(404)  # internal files
+        if m := MEDIA_RE.match(path):
+            try:
+                f = media_file(m[1])
+            except (OSError, zipfile.BadZipFile, subprocess.SubprocessError):
+                f = None
+            return self.send_file(f) if f else self.send_error(404)
+        if (m := IMEDIA_RE.match(path)) or (m := ASSET_RE.match(path)):
+            if not known_asset(m[1]):
+                return self.send_error(404)
+            try:
+                if path.startswith("/api/"):
+                    return self.reply(200, "ok", **asset_info(m[1]))
+                return self.proxy_immich(m[1], "video=1" in self.path)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+                return self.send_error(502, f"Immich: {e}")
         if m := ITHUMB.match(path):
             try:
                 dst = immich_thumb(m[1])
@@ -138,6 +282,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             assert isinstance(body, dict)
         except (ValueError, AssertionError):
             return self.reply(400, "petición inválida")
+        if self.path == "/api/decide":
+            sha1, choice = body.get("id"), body.get("choice")
+            if not isinstance(sha1, str) or sha1 not in sources():
+                return self.reply(400, "foto desconocida")
+            if choice not in CHOICES:
+                return self.reply(400, "decisión inválida")
+            set_decision(sha1, choice)
+            return self.reply(200, "guardado", choice=choice)
         if self.path == "/api/run":
             if body.get("job") not in JOBS:
                 return self.reply(400, "tarea desconocida")
@@ -145,6 +297,47 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.reply(409, f"ya hay una tarea en marcha: {job['job']}")
             return self.reply(200, "lanzada", **job_state())
         self.send_error(404)
+
+    def send_file(self, path):
+        size = os.path.getsize(path)
+        rng = parse_range(self.headers.get("Range"), size)
+        start, end = rng or (0, size - 1)
+        ctype = "video/mp4" if path.endswith((".mov", ".m4v")) else self.guess_type(path)  # Chrome plays H.264 .mov as mp4
+        self.send_response(206 if rng else 200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if rng:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        try:
+            with open(path, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0 and (chunk := f.read(min(1 << 20, left))):
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the player moved on to another range
+
+    def proxy_immich(self, asset_id, video):
+        if video:
+            f = immich_video_file(asset_id)
+            return self.send_file(f) if f else self.send_error(404)
+        try:
+            r = immich(f"/assets/{asset_id}/thumbnail?size=preview", {"Range": self.headers["Range"]} if self.headers.get("Range") else None)
+        except urllib.error.HTTPError as e:
+            return self.send_error(e.code)
+        with r:
+            self.send_response(r.status)
+            for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+                if v := r.headers.get(h):
+                    self.send_header(h, v)
+            self.end_headers()
+            try:
+                shutil.copyfileobj(r, self.wfile, 1 << 20)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
     def reply(self, code, msg, **extra):
         data = json.dumps({"ok": code == 200, "message": msg, **extra}).encode()

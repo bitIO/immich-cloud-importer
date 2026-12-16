@@ -14,3 +14,5 @@ dashboard/status.json
 dashboard/cache.json
 dashboard/thumbs/
 dashboard/*.tmp
+dashboard/media/
+dashboard/decisions.json

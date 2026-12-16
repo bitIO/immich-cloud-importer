@@ -23,6 +23,15 @@ to upload per year and per Google album, items without a Google JSON, archived,
 favorites, Live Photos, JSON files without their photo (a missing part), and a grid
 with thumbnails made on demand from the zips.
 
+Click any thumbnail (or a Google/Immich pair) to open the viewer: the Takeout file and its
+Immich copy side by side, full size, videos playable (HEIC is converted to JPEG for the
+browser; videos that are not H.264, such as HEVC or AVI, are converted once with ffmpeg).
+Decide like Immich's duplicate review: **1** keep Google, **2** keep Immich,
+**3** keep both, **S** skip; for files with no copy in Immich, **1** upload / **2** don't.
+Pressing the same key again undoes it; ←/→ move. Decisions are saved in
+`dashboard/decisions.json` (by SHA-1) for the upload step. Opened files are cached in
+`dashboard/media/` (gitignored; delete it to free space).
+
 How a Takeout is split: one export = several zips (`takeout-<time>-<n>-<part>.zip`).
 They are **not incremental**: each file is in exactly one zip, every folder is spread
 across all of them, and a photo's JSON sidecar can be in a different zip. All parts
@@ -105,6 +114,7 @@ Most Google Photos content probably overlaps with what `apple-photos/` and
 - [x] Albums: recreate only the Google albums not already on Immich.
 - [x] People/face tags and shared/partner photos: skip.
 - [x] Archived and trashed items: the Takeout has none (0 archived, 0 in Google's trash).
+- [ ] Broken videos on Immich (2026-12-16): 8 iPhone MOVs of 990–994 bytes. 7 have a good copy here (IMG_2497, IMG_3175, IMG_4216–4220: pick "Google" in the viewer); IMG_2436.MOV (2024-09-20) is not in the Takeout.
 - [ ] Photos without a sidecar: only 25 (filter "Sin JSON de Google" in the dashboard); Live Photo videos inherit their photo's JSON. Decide after looking at them.
 - [ ] Live Photos / motion photos (`.MP`, `.MP4` next to the JPG): confirm they are paired correctly.
 - [ ] Delete the zips (~245 GB on the T9) after verifying?

@@ -77,5 +77,19 @@
   </main>
 
   <p class="error" id="error" hidden></p>
+
+  <dialog id="viewer" aria-labelledby="viewer-title">
+    <header class="viewer-head">
+      <div><h2 id="viewer-title"></h2><p class="meta" id="viewer-count"></p></div>
+      <div class="row">
+        <button class="btn" type="button" data-step="-1" aria-label="Anterior"><i data-lucide="chevron-left"></i></button>
+        <button class="btn" type="button" data-step="1" aria-label="Siguiente"><i data-lucide="chevron-right"></i></button>
+        <form method="dialog"><button class="btn" aria-label="Cerrar"><i data-lucide="x"></i></button></form>
+      </div>
+    </header>
+    <div class="sides" id="sides"></div>
+    <div class="decide" id="decide" role="group" aria-label="Decisión"></div>
+    <p class="meta keys">← → moverse · 1 / 2 / 3 decidir (otra vez para deshacer) · S saltar · Esc cerrar</p>
+  </dialog>
 </body>
 </html>

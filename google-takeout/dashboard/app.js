@@ -50,7 +50,19 @@ const cmd = (text) =>
   `<div class="cmd"><code>${esc(text)}</code><button class="copy" type="button" aria-label="Copiar comando" data-copy="${esc(text)}">${icon("copy")}</button></div>`;
 
 const PAGE = 120;
-let state = { data: null, filter: "todo", limit: PAGE, near: "dudosa", nearLimit: 60 };
+let state = { data: null, filter: "todo", limit: PAGE, near: "dudosa", nearLimit: 60, decisions: {}, lists: { pairs: [], files: [] }, view: null };
+
+// decisions saved by serve.py in decisions.json; a pair (Google vs Immich copy) or a lone file (to upload or not)
+const CHOICES = {
+  google:  { label: "Quedarme con Google", key: "1", icon: "arrow-left-to-line", title: "Se sube la de Google; la de Immich sobra" },
+  immich:  { label: "Quedarme con Immich", key: "2", icon: "arrow-right-to-line", title: "No se sube la de Google" },
+  both:    { label: "Quedarme con las dos", key: "3", icon: "columns-2", title: "Se sube la de Google y se mantiene la de Immich" },
+  upload:  { label: "Subir", key: "1", icon: "cloud-upload", title: "Se sube a Immich" },
+  discard: { label: "No subir", key: "2", icon: "ban", title: "No se sube" },
+};
+const choicesFor = (f) => (f.st === "probable" ? ["google", "immich", "both"] : f.st === "todo" || f.st === "unknown" ? ["upload", "discard"] : []);
+console.assert(choicesFor({ st: "probable" }).length === 3 && choicesFor({ st: "ok" }).length === 0);
+const decisionChip = (f) => (state.decisions[f.id] ? `<span class="chip ok">${icon("check")} ${CHOICES[state.decisions[f.id]].label}</span>` : "");
 
 // similarity buckets for "probable" pairs (difference hash of Google file vs Immich thumbnail)
 const BUCKETS = {
@@ -66,14 +78,15 @@ function pair(f) {
   const web = state.data.immich_web;
   const b = BUCKETS[bucketOf(f.sim)];
   return `<article class="pair" style="--c:${b.c}">
-    <div class="pair-imgs">
+    <button class="pair-imgs" type="button" data-open="pairs" data-id="${f.id}" aria-label="Comparar ${esc(f.name)}">
       <figure><img src="thumbs/${f.id}.jpg" alt="" loading="lazy"><figcaption>Google</figcaption></figure>
       <figure><img src="immich-thumbs/${esc(f.asset_id)}.webp" alt="" loading="lazy"><figcaption>Immich</figcaption></figure>
-    </div>
+    </button>
     <div class="video-body">
       <strong>${esc(f.name)}</strong>
       <p class="meta">${esc(when(f.taken))} · ${mb(f.size)}${f.kind === "video" ? " · vídeo" : ""}</p>
       <span class="badge" style="--c:${b.c}">${f.sim != null ? `${f.sim}% similar` : "sin comparar"} · ${esc(f.why)}</span>
+      <div class="flags">${decisionChip(f)}</div>
       ${web ? `<div class="marks"><a class="btn" href="${esc(`${web}/photos/${f.asset_id}`)}" target="_blank" rel="noopener">${icon("external-link")} Ver en Immich</a></div>` : ""}
     </div>
   </article>`;
@@ -94,6 +107,9 @@ function renderNear(files) {
   $("near-filters").innerHTML = Object.entries(BUCKETS).filter(([k]) => n[k] || k === state.near).map(([k, b]) =>
     `<button class="btn" type="button" data-near="${k}" aria-pressed="${state.near === k}">${b.label} · ${nf.format(n[k])}</button>`).join("");
   const list = near.filter((f) => bucketOf(f.sim) === state.near);
+  state.lists.pairs = list;
+  const decided = near.filter((f) => state.decisions[f.id]).length;
+  $("near-note").innerHTML += ` <strong>Decididas ${nf.format(decided)} de ${nf.format(near.length)}.</strong> Pulsa un par para compararlo en grande.`;
   $("pairs").innerHTML = list.slice(0, state.nearLimit).map(pair).join("") +
     (list.length > state.nearLimit ? `<button class="btn more" type="button" data-near-more>${icon("chevrons-down")} Ver más (${nf.format(list.length - state.nearLimit)})</button>` : "")
     || `<p class="meta">Nada en esta categoría</p>`;
@@ -123,10 +139,11 @@ function card(f) {
     f.arch ? `<span class="chip">${icon("archive")} archivada</span>` : "",
     f.trash ? `<span class="chip bad">${icon("trash")} papelera Google</span>` : "",
     ...f.albums.map((a) => `<span class="chip">${icon("book-image")} ${esc(a)}</span>`),
+    decisionChip(f),
   ].join("");
   return `<article class="video" style="--c:${k.c}">
-    <div class="thumb">${f.kind === "other" ? icon("file-question")
-      : `<img src="thumbs/${f.id}.jpg" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('sin miniatura'))">`}</div>
+    <button class="thumb" type="button" data-open="files" data-id="${f.id}" aria-label="Ver ${esc(f.name)} en grande">${f.kind === "other" ? icon("file-question")
+      : `<img src="thumbs/${f.id}.jpg" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('sin miniatura'))">`}</button>
     <div class="video-body">
       <strong>${esc(f.name)}</strong>
       <p class="meta">${esc(when(f.taken))} · ${mb(f.size)}</p>
@@ -197,6 +214,7 @@ function render() {
     `<button class="btn" type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${label} · ${nf.format(n)}</button>`).join("");
 
   const list = files.filter((f) => state.filter === "all" || (FLAGS[state.filter] ? FLAGS[state.filter].test(f) : f.st === state.filter));
+  state.lists.files = list;
   $("files").innerHTML = list.slice(0, state.limit).map(card).join("") +
     (list.length > state.limit ? `<button class="btn more" type="button" data-more>${icon("chevrons-down")} Ver más (${nf.format(list.length - state.limit)})</button>` : "")
     || `<p class="meta">Nada en esta categoría</p>`;
@@ -209,6 +227,8 @@ async function load() {
     const res = await fetch(`status.json?t=${Date.now()}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     state.data = await res.json();
+    const dr = await fetch(`decisions.json?t=${Date.now()}`); // only exists once something was decided
+    state.decisions = dr.ok ? await dr.json() : {};
     if (state.data.immich_error && state.filter === "todo") state.filter = "unknown";
     $("error").hidden = true;
     render();
@@ -254,9 +274,116 @@ async function run(btn) {
   poll();
 }
 
+// ---- viewer: Google file and its Immich copy side by side, decide like Immich's duplicate review
+const dims = (w, h) => (w && h ? `${w}×${h}` : "");
+function mediaTag(src, video) {
+  const fail = `onerror="this.outerHTML='<p class=&quot;meta&quot;>Este navegador no puede mostrar este formato</p>'"`;
+  return video ? `<video controls preload="metadata" src="${esc(src)}" ${fail}></video>` : `<img src="${esc(src)}" alt="" ${fail}>`;
+}
+
+function openViewer(listName, id) {
+  const list = state.lists[listName];
+  state.view = { list, i: Math.max(0, list.findIndex((f) => f.id === id)) };
+  showItem();
+  if (!$("viewer").open) $("viewer").showModal();
+}
+
+function showItem() {
+  const { list, i } = state.view;
+  const f = list[i];
+  const video = f.kind === "video";
+  const pairMode = !!f.asset_id && f.st !== "ok";
+  $("viewer-title").textContent = f.name;
+  $("viewer-count").textContent = `${nf.format(i + 1)} / ${nf.format(list.length)}${f.sim != null ? ` · ${f.sim}% similar` : ""}${f.why ? ` · ${f.why}` : ""}`;
+  const side = (who, label, body, meta) => `<section class="side" data-side="${who}">
+      <h3>${label}</h3><div class="side-media">${body}</div><p class="meta" id="meta-${who}">${meta}</p></section>`;
+  $("sides").className = `sides ${pairMode ? "two" : ""}`;
+  $("sides").innerHTML = side("google", `${icon("package-open")} Google (Takeout)`, mediaTag(`media/${f.id}`, video),
+      `${esc(when(f.taken))} · ${mb(f.size)}<span class="dims"></span>${f.albums.length ? ` · ${esc(f.albums.join(", "))}` : ""}`) +
+    (f.asset_id ? side("immich", `${icon("server")} Immich${f.st === "ok" ? " (idéntica)" : ""}`,
+      mediaTag(`immich-media/${f.asset_id}${video ? "?video=1" : ""}`, video), "Cargando datos de Immich…") : "");
+  const g = $("sides").querySelector('[data-side="google"] img, [data-side="google"] video');
+  g?.addEventListener(video ? "loadedmetadata" : "load", () => {
+    f._dims = video ? [g.videoWidth, g.videoHeight] : [g.naturalWidth, g.naturalHeight];
+    $("sides").querySelector('[data-side="google"] .dims').textContent = ` · ${dims(...f._dims)}`;
+    markBigger(f);
+  });
+  if (f.asset_id) {
+    fetch(`api/asset/${f.asset_id}`).then((r) => r.json()).then((a) => {
+      if (state.view?.list[state.view.i] !== f) return; // moved on
+      if (!a.ok) throw new Error(a.message);
+      f._immich = a;
+      if (a.size != null && a.size < 4096) // e.g. 994-byte MOV placeholders left by the iCloud export
+        $("sides").querySelector('[data-side="immich"] .side-media').innerHTML =
+          `<p class="broken">${icon("triangle-alert")} En Immich este fichero está roto (${nf.format(a.size)} bytes). Quédate con la de Google.</p>`;
+      window.lucide?.createIcons();
+      $("meta-immich").innerHTML = [esc(a.name), a.date ? esc(a.date.slice(0, 16).replace("T", " ")) + " UTC" : "",
+        a.size ? mb(a.size) : "", dims(a.width, a.height), esc(a.camera ?? "")].filter(Boolean).join(" · ");
+      markBigger(f);
+    }).catch(() => { $("meta-immich").textContent = "No se pudieron leer los datos de Immich"; });
+  }
+  const current = state.decisions[f.id];
+  $("decide").innerHTML = choicesFor(f).map((c) =>
+    `<button class="btn ${c === "immich" || c === "discard" ? "" : "go"}" type="button" data-choice="${c}" title="${CHOICES[c].title}" aria-pressed="${current === c}">
+      ${icon(CHOICES[c].icon)} ${CHOICES[c].label} <kbd>${CHOICES[c].key}</kbd></button>`).join("") +
+    `<button class="btn" type="button" data-step="1">${icon("skip-forward")} Saltar <kbd>S</kbd></button>`;
+  window.lucide?.createIcons();
+}
+
+function markBigger(f) {
+  const a = f._immich, g = f._dims;
+  if (!a?.width || !g?.[0]) return;
+  const ga = g[0] * g[1], ia = a.width * a.height;
+  if (ga === ia) return;
+  const who = ga > ia ? "google" : "immich";
+  $("sides").querySelector(`[data-side="${who}"] h3`)?.insertAdjacentHTML("beforeend", ` <span class="chip ok">mayor resolución</span>`);
+}
+
+function step(d) {
+  const n = state.view.list.length;
+  state.view.i = (state.view.i + d + n) % n;
+  showItem();
+}
+
+async function decide(choice) {
+  const f = state.view.list[state.view.i];
+  const value = state.decisions[f.id] === choice ? null : choice; // pressing the current choice undoes it
+  try {
+    const res = await fetch("api/decide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: f.id, choice: value }) });
+    if (res.status === 405 || res.status === 501) throw new Error("abre el dashboard con: python3 dashboard/serve.py");
+    const out = await res.json();
+    if (!out.ok) throw new Error(out.message);
+    if (value) state.decisions[f.id] = value; else delete state.decisions[f.id];
+    if (value) step(1); else showItem();
+  } catch (e) {
+    alert(`No se pudo guardar: ${e.message}`);
+  }
+}
+
+$("viewer").addEventListener("keydown", (e) => {
+  if (e.target.closest("video") && e.key.startsWith("Arrow")) return; // let the player seek
+  const f = state.view?.list[state.view.i];
+  const byKey = f && choicesFor(f).find((c) => CHOICES[c].key === e.key);
+  if (e.key === "ArrowRight" || e.key.toLowerCase() === "s") step(1);
+  else if (e.key === "ArrowLeft") step(-1);
+  else if (byKey) decide(byKey);
+  else return;
+  e.preventDefault();
+});
+$("viewer").addEventListener("click", (e) => {
+  if (e.target === $("viewer")) $("viewer").close(); // click on backdrop
+  const t = e.target.closest("[data-choice],[data-step]");
+  if (t?.dataset.choice) decide(t.dataset.choice);
+  if (t?.dataset.step) step(+t.dataset.step);
+});
+$("viewer").addEventListener("close", () => { // stops videos, refreshes badges (unless reopened meanwhile)
+  if (!$("viewer").open) { $("sides").innerHTML = ""; render(); }
+});
+
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-run],[data-filter],[data-more],[data-copy],[data-near],[data-near-more]");
+  const t = e.target.closest("[data-run],[data-filter],[data-more],[data-copy],[data-near],[data-near-more],[data-open]");
   if (!t) return;
+  if (t.dataset.open) return openViewer(t.dataset.open, t.dataset.id);
   if (t.dataset.run) run(t);
   if (t.dataset.filter) { state.filter = t.dataset.filter; state.limit = PAGE; render(); }
   if ("more" in t.dataset) { state.limit += PAGE; render(); }
