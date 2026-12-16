@@ -1,11 +1,11 @@
 # Google Photos → Immich
 
-Section 3 of the repo ([`../README.md`](../README.md)). **Status: inventory + dashboard
-done (read-only); upload not yet.** This is the last phase: bring the photos and
+Section 3 of the repo ([`../README.md`](../README.md)). **Status: inventory, dashboard
+and per-item upload done; reviewing the remaining items, albums pending.** This is the last phase: bring the photos and
 videos stored in Google Photos into Immich from a
 [Google Takeout](https://takeout.google.com/) export.
 
-## Inventory and dashboard (done)
+## Inventory and dashboard
 
 ```bash
 ./takeout.py scan             # reads every zip in $TAKEOUT_DIR, no extraction -> dashboard/status.json
@@ -30,7 +30,8 @@ Decide like Immich's duplicate review: **1** keep Google, **2** keep Immich,
 **3** keep both, **S** skip; for files with no copy in Immich, **1** upload / **2** don't.
 Pressing the same key again undoes it; ←/→ move. Decisions are saved in
 `dashboard/decisions.json` (by SHA-1) for the upload step. Opened files are cached in
-`dashboard/media/` (gitignored; delete it to free space).
+`dashboard/media/` and thumbnails in `dashboard/thumbs/` (gitignored; delete them to free
+space, they are made again on demand).
 
 How a Takeout is split: one export = several zips (`takeout-<time>-<n>-<part>.zip`).
 They are **not incremental**: each file is in exactly one zip, every folder is spread
@@ -107,8 +108,8 @@ album rebuild; only worth it if immich-go misbehaves.
 ## Prerequisites
 
 - An Immich server and API key (same as the other sections)
-- `immich-go` (`brew install immich-go`, or a release binary) — not installed yet
-- Free disk space of roughly 2× the export (zips + working copies)
+- Python 3 (stdlib only), `ffmpeg`/`ffprobe` for video thumbnails and playback
+- Optional: `immich-go` (`brew install immich-go`) for a bulk upload; not needed by `apply`
 - `direnv`; `cp .envrc.example .envrc && direnv allow` in this folder
 
 ## Requesting the Takeout
@@ -128,17 +129,15 @@ and keep the original zips there untouched (immich-go reads zips directly; no ne
 to extract). Zips and any extracted folder are gitignored here as a safety net,
 but they should not live in this repo.
 
-## Planned workflow (dry run first)
+## Workflow
 
-Same rule as the other sections: nothing uploads unless `--live`.
+Same rule as the other sections: nothing uploads unless `--live` (or a dashboard button).
 
-1. **Inventory** — `./takeout.py scan` + dashboard (done).
-2. **Dry run** — `immich-go ... --dry-run` against the server: report what would be
-   uploaded, what is a duplicate, what has no sidecar, what fails.
-3. **Review** — read the report; decide the open questions below.
-4. **Live upload** — same command without `--dry-run`, tagged so the batch can be
-   found (and undone) in Immich.
-5. **Verify** — compare counts Takeout vs Immich, spot-check dates and albums.
+1. **Inventory** — `./takeout.py scan` + dashboard.
+2. **Review** — decide each pair in «Por decidir» and the files in «Fotos y vídeos».
+3. **Dry run** — `./takeout.py apply` (or «Simular decisiones»).
+4. **Upload** — `./takeout.py apply --live` (or «Aplicar decisiones», «Subir ahora», the list buttons).
+5. **Verify** — rescan; compare counts Takeout vs Immich, spot-check dates and albums.
 
 ## Duplicates with what is already on Immich
 
@@ -161,9 +160,9 @@ Most Google Photos content probably overlaps with what `apple-photos/` and
 - [x] Albums: recreate only the Google albums not already on Immich.
 - [x] People/face tags and shared/partner photos: skip.
 - [x] Archived and trashed items: the Takeout has none (0 archived, 0 in Google's trash).
-- [ ] Broken videos on Immich (2026-12-16): 8 iPhone MOVs of 990–994 bytes. 7 have a good copy here (IMG_2497, IMG_3175, IMG_4216–4220: pick "Google" in the viewer); IMG_2436.MOV (2024-09-20) is not in the Takeout.
+- [x] Broken videos on Immich (2026-12-16): 8 iPhone MOVs of 990–994 bytes. 7 replaced by their Takeout copy (broken ones in Immich's trash); IMG_2436.MOV (2024-09-20) is not in the Takeout.
 - [ ] Corrupt photos on Immich (2026-12-16): 13 images Immich could not make thumbnails for (truncated JPEGs, grey bottom). The viewer falls back to the original. With a fuller copy here ("probable"): 2013-05-03 18.55.05, 19.14.12, 19.24.26, 20130503_185554/185559, 2013-05-27 20.13.02, 2013-06-20 11.39.26, IMG_0362. Only a byte-identical (also broken) copy or none: IMG_9143, IMG_9032, P1020249, P1000251, IMG_6574_edited.jpeg. The similarity % does not see truncation.
 - [ ] Photos without a sidecar: only 25 (filter "Sin JSON de Google" in the dashboard); Live Photo videos inherit their photo's JSON. Decide after looking at them.
 - [ ] Live Photos / motion photos (`.MP`, `.MP4` next to the JPG): confirm they are paired correctly.
 - [ ] Delete the zips (~245 GB on the T9) after verifying?
-- [ ] Upload only the dashboard's "to upload" set (our own uploader) or the whole Takeout with immich-go?
+- [x] Uploader: our own (`./takeout.py apply`) for the dashboard's decisions; immich-go only if a bulk upload is ever needed.

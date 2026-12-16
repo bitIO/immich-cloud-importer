@@ -8,7 +8,7 @@ its own `.envrc` (direnv) and its own gitignored local data.
 |---------|------|--------|
 | [`apple-photos/`](apple-photos/README.md) | Apple Photos (iCloud) library → Immich: `osxphotos` export + Immich CLI upload, year-by-year, sync check, dates fixer, albums, web dashboard | done |
 | [`videos/`](videos/README.md) | Hockey videos from an external disk → Immich: inventory, duplicates, reviewed upload, web dashboard | done |
-| [`google-takeout/`](google-takeout/README.md) | Google Photos photos and videos → Immich, from a Google Takeout export | inventory + dashboard; upload pending |
+| [`google-takeout/`](google-takeout/README.md) | Google Photos photos and videos → Immich, from a Google Takeout export | inventory, dashboard and upload of reviewed items; albums pending |
 
 Order: Apple Photos first, videos second, Google Takeout last (it is the one
 most likely to overlap with what is already on Immich).

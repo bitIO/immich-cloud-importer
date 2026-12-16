@@ -19,7 +19,8 @@ the same conventions: `../videos`, `../apple-photos`. Paths below are relative t
 - Thumbnails: `serve.py` extracts the member to a temp dir and runs `sips`/`ffmpeg`; only sha1s listed in status.json.
 - Viewer: `/media/<sha1>` (extracted once to `dashboard/media/`, Range support) and `/immich-media/<asset id>`
   (proxied, API key stays server-side); only ids listed in status.json. Non-H.264 videos (both sides) are
-  converted once by `playable()` to `<name>.h264.mp4` in the cache.
+  converted once by `playable()` to `<name>.h264.mp4` in the cache. `dashboard/thumbs/` and `dashboard/media/` are
+  disposable caches (rebuilt on demand).
 - `/api/media-info/<sha1>`: camera/date/GPS embedded in the Takeout file (`image-meta.js` via `osascript`,
   `ffprobe` for videos). `image-meta.js` drops binary values (Apple maker notes) so JSON never fails. `dashboard/decisions.json` holds the
   user's choices (`google|immich|both|upload|discard`): never overwrite it, it is manual work.
