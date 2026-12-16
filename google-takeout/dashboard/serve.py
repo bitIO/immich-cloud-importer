@@ -8,6 +8,8 @@
   GET  /api/asset/<asset id>           -> a few fields of the Immich asset (size, resolution, camera, GPS, albums, people)
   GET  /api/media-info/<sha1>          -> camera, date and GPS embedded in the Takeout file (ImageIO / ffprobe)
   POST /api/decide {"id": sha1, "choice": ...} -> dashboard/decisions.json (google|immich|both|upload|discard|null)
+  POST /api/decide-many {"ids": [sha1…], "choice": ...} -> that choice for those without a decision; if it uploads
+                                       (google|both|upload), runs apply --live on them
   POST /api/run {"job": "scan"}        -> runs ../takeout.py scan, output in dashboard/job.log
   POST /api/run {"job": "apply-dry"|"apply", "ids": [sha1…]?} -> ../takeout.py apply [--live] (decisions -> Immich)
   GET  /api/job                        -> {job, running, rc, log}
@@ -190,20 +192,24 @@ assert parse_range("bytes=0-", 10) == (0, 9) and parse_range("bytes=2-4", 10) ==
 assert parse_range("bytes=-3", 10) == (7, 9) and parse_range("bytes=20-", 10) is None and parse_range(None, 10) is None
 
 
-def set_decision(sha1, choice):
+def set_decision(sha1, choice, only_new=()):
+    """One choice, or with only_new: `choice` for each of these ids that has no decision yet (manual ones win)."""
     with lock:
         try:
             with open(DECISIONS) as f:
                 d = json.load(f)
         except (OSError, ValueError):
             d = {}
-        if choice:
+        for i in only_new:
+            d.setdefault(i, choice)
+        if sha1 and choice:
             d[sha1] = choice
-        else:
+        elif sha1:
             d.pop(sha1, None)
         with open(DECISIONS + ".tmp", "w") as f:
             json.dump(d, f, indent=1, sort_keys=True)
         os.replace(DECISIONS + ".tmp", DECISIONS)  # atomic: takeout.py never reads a half-written file
+        return [i for i in only_new if d[i] == choice]
 
 
 def immich_original_image(asset_id):
@@ -342,7 +348,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self.send_error(415)
         try:
-            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 4096)))
+            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1 << 20)))
             assert isinstance(body, dict)
         except (ValueError, AssertionError):
             return self.reply(400, "petición inválida")
@@ -354,6 +360,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.reply(400, "decisión inválida")
             set_decision(sha1, choice)
             return self.reply(200, "guardado", choice=choice)
+        if self.path == "/api/decide-many":  # bulk buttons of a list: decide all undecided, then apply if it uploads
+            ids, choice = body.get("ids"), body.get("choice")
+            if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i in sources() for i in ids):
+                return self.reply(400, "foto desconocida")
+            if choice not in ("google", "immich", "both", "upload"):
+                return self.reply(400, "decisión inválida")
+            uploads = choice != "immich"
+            if uploads and job["proc"] and job["proc"].poll() is None:
+                return self.reply(409, f"ya hay una tarea en marcha: {job['job']}")
+            todo = set_decision(None, choice, only_new=ids)
+            if not uploads:
+                return self.reply(200, "guardado", count=len(todo))
+            if not todo or not start("apply", todo):
+                return self.reply(409, "nada que subir" if not todo else f"ya hay una tarea en marcha: {job['job']}")
+            return self.reply(200, "lanzada", count=len(todo), **job_state())
         if self.path == "/api/run":
             ids = body.get("ids") or []
             if body.get("job") not in JOBS:

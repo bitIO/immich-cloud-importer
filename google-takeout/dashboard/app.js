@@ -23,7 +23,10 @@ const FLAGS = {
   gtrash:  { label: "Papelera de Google",        test: (f) => f.trash },
   fav:     { label: "Favoritas",                 test: (f) => f.fav },
   other:   { label: "No es foto ni vídeo",       test: (f) => f.kind === "other" },
+  discard: { label: "Descartadas (No subir)",    test: (f) => state.decisions[f.id] === "discard" },
 };
+// "Por subir" lists what is left to resolve: a file marked «No subir» moves to "Descartadas"
+const inStatus = (f, k) => f.st === k && !((k === "todo" || k === "unknown") && state.decisions[f.id] === "discard");
 
 function fileStatus(f) {
   if (f.immich == null) return "unknown";
@@ -50,7 +53,7 @@ const cmd = (text) =>
   `<div class="cmd"><code>${esc(text)}</code><button class="copy" type="button" aria-label="Copiar comando" data-copy="${esc(text)}">${icon("copy")}</button></div>`;
 
 const PAGE = 120;
-let state = { data: null, filter: "todo", limit: PAGE, near: "dudosa", nearLimit: 60, decisions: {}, lists: { pairs: [], files: [] }, view: null };
+let state = { bulk: { files: [], pairs: [], pending: [] }, data: null, filter: "todo", limit: PAGE, near: "dudosa", nearLimit: 60, decisions: {}, lists: { pairs: [], files: [] }, view: null };
 
 // decisions saved by serve.py in decisions.json; a pair (Google vs Immich copy) or a lone file (to upload or not)
 const CHOICES = {
@@ -63,10 +66,6 @@ const CHOICES = {
 const choicesFor = (f) => (f.st === "probable" ? ["google", "immich", "both"] : f.st === "todo" || f.st === "unknown" ? ["upload", "discard"] : []);
 console.assert(choicesFor({ st: "probable" }).length === 3 && choicesFor({ st: "ok" }).length === 0);
 const UPLOADS = new Set(["google", "both", "upload"]); // what takeout.py apply sends to Immich
-const CONFIRM = {
-  apply: "Se suben a Immich todas las decisiones pendientes (Subir, Quedarme con Google, Quedarme con las dos). " +
-    "Con «Quedarme con Google» se copian álbumes, favorita, descripción y valoración, y la copia de Immich va a su papelera. ¿Seguir?",
-};
 const decisionChip = (f) => (state.decisions[f.id] ? `<span class="chip ok">${icon("check")} ${CHOICES[state.decisions[f.id]].label}</span>` : "");
 
 // similarity buckets for "probable" pairs (difference hash of Google file vs Immich thumbnail)
@@ -113,15 +112,29 @@ function renderNear(files) {
     ". La similitud compara la imagen (hash perceptual), no la calidad. Los vídeos de Live Photo usan la nota de su foto; el resto de vídeos no se comparan.";
   $("near-bar").innerHTML = Object.entries(BUCKETS).filter(([k]) => n[k]).map(([k, b]) =>
     `<span style="width:${(n[k] / near.length) * 100}%;background:${b.c}" title="${b.label}: ${n[k]}"></span>`).join("");
-  $("near-filters").innerHTML = Object.entries(BUCKETS).filter(([k]) => n[k] || k === state.near).map(([k, b]) =>
-    `<button class="btn" type="button" data-near="${k}" aria-pressed="${state.near === k}">${b.label} · ${nf.format(n[k])}</button>`).join("");
-  const list = q ? near.filter(matches) : near.filter((f) => bucketOf(f.sim) === state.near);
+  // the buckets list only what is left to resolve: undecided, or decided to upload and not on Immich yet.
+  // "Resueltas": kept with Immich, or already uploaded (they are no longer "probable")
+  const PAIR = new Set(["google", "immich", "both"]);
+  const done = files.filter((f) => PAIR.has(state.decisions[f.id]) && (f.st === "ok" || (f.st === "probable" && state.decisions[f.id] === "immich")));
+  const left = near.filter((f) => state.decisions[f.id] !== "immich");
+  const nl = Object.fromEntries(Object.keys(BUCKETS).map((k) => [k, left.filter((f) => bucketOf(f.sim) === k).length]));
+  $("near-filters").innerHTML = Object.entries(BUCKETS).filter(([k]) => nl[k] || k === state.near).map(([k, b]) =>
+    `<button class="btn" type="button" data-near="${k}" aria-pressed="${state.near === k}">${b.label} · ${nf.format(nl[k])}</button>`).join("") +
+    (done.length || state.near === "done" ? `<button class="btn" type="button" data-near="done" aria-pressed="${state.near === "done"}">${icon("circle-check")} Resueltas · ${nf.format(done.length)}</button>` : "");
+  const list = q ? near.filter(matches) : state.near === "done" ? done : left.filter((f) => bucketOf(f.sim) === state.near);
   state.lists.pairs = list;
-  const decided = near.filter((f) => state.decisions[f.id]).length;
-  $("near-note").innerHTML += ` <strong>Decididas ${nf.format(decided)} de ${nf.format(near.length)}.</strong> Pulsa un par para compararlo en grande.`;
+  $("near-note").innerHTML += ` <strong>Quedan ${nf.format(left.length)} por resolver; ${nf.format(done.length)} resueltas.</strong> Pulsa un par para compararlo en grande.`;
+  const open = state.near === "done" && !q ? [] : list.filter((f) => !state.decisions[f.id]); // bulk buttons never override a manual choice
+  state.bulk.pairs = open;
+  const pending = list.filter((f) => UPLOADS.has(state.decisions[f.id]) && f.st !== "ok"); // decided, not uploaded yet
+  state.bulk.pending = pending;
+  $("near-bulk").innerHTML = (open.length ? `<span class="meta">Para ${open.length === 1 ? "el par" : `los ${nf.format(open.length)} pares`} sin decidir de esta lista:</span>` +
+    ["google", "immich", "both"].map((c) => `<button class="btn ${c === "immich" ? "" : "go"}" type="button" data-bulk="${c}" data-list="pairs" title="${CHOICES[c].title}">${icon(CHOICES[c].icon)} ${CHOICES[c].label}</button>`).join("") : "") +
+    (pending.length ? `<button class="btn go push" type="button" data-apply-list="pending">${icon("cloud-upload")} Subir ${pending.length === 1 ? "la decidida" : `las ${nf.format(pending.length)} decididas`} (${gb(sum(pending))})</button>`
+      : "");
   $("pairs").innerHTML = list.slice(0, state.nearLimit).map(pair).join("") +
     (list.length > state.nearLimit ? `<button class="btn more" type="button" data-near-more>${icon("chevrons-down")} Ver más (${nf.format(list.length - state.nearLimit)})</button>` : "")
-    || `<p class="meta">${q ? "Ningún fichero con ese nombre" : "Nada en esta categoría"}</p>`;
+    || `<p class="meta">${q ? "Ningún fichero con ese nombre" : state.near === "done" ? "Aún no hay pares resueltos" : `${icon("circle-check")} Nada pendiente en esta categoría`}</p>`;
 }
 
 // stacked bar + counts for a group of items (years, albums)
@@ -179,14 +192,15 @@ function render() {
   $("ring").setAttribute("aria-label", `${pct}% de las fotos distintas del Takeout ya en Immich`);
   $("ring-pct").textContent = `${nf.format(pct)}%`;
 
-  const todo = [...by("todo"), ...by("unknown")];
+  const todo = files.filter((f) => inStatus(f, "todo") || inStatus(f, "unknown"));
+  const discarded = files.filter(FLAGS.discard.test).length;
   const nometa = files.filter(FLAGS.nometa.test);
   const kpis = [
     { label: "Ficheros en los zips", icon: "archive", c: "var(--idle)", value: d.media_entries, sub: `${nf.format(files.length)} distintos (por SHA-1)` },
     { label: "Copias dentro del Takeout", icon: "copy", c: "var(--warn)", value: d.media_entries - files.length, sub: "foto en un álbum y en «Fotos del AAAA»" },
     { label: "En Immich (idénticas)", icon: "circle-check", c: "var(--ok)", value: by("ok").length, sub: `${by("trashed").length} en la papelera de Immich` },
     { label: "Probables en Immich", icon: "circle-help", c: "var(--warn)", value: by("probable").length, sub: "otra copia: mismo nombre/fecha" },
-    { label: "Por subir", icon: "cloud-upload", c: "var(--run)", value: todo.length, sub: gb(sum(todo)) },
+    { label: "Por subir", icon: "cloud-upload", c: "var(--run)", value: todo.length, sub: gb(sum(todo)) + (discarded ? ` · ${nf.format(discarded)} descartadas` : "") },
     { label: "Sin JSON de Google", icon: "file-x", c: "var(--bad)", value: nometa.length, sub: `${nf.format(d.orphan_sidecars.length)} JSON de fotos repetidas en Google` },
   ];
   $("kpis").innerHTML = kpis.map((k, i) =>
@@ -214,32 +228,36 @@ function render() {
   $("albums").innerHTML = albums.length ? HEAD + "<tbody>" + albums.map(([a, l]) => row(a, l)).join("") + "</tbody>"
     : `<tbody><tr><td>Sin álbumes</td></tr></tbody>`;
 
-  const filters = [
-    ...Object.entries(KINDS).map(([k, v]) => [k, v.label, by(k).length]),
-    ...Object.entries(FLAGS).map(([k, v]) => [k, v.label, files.filter(v.test).length]),
-    ["all", "Todos", files.length],
-  ].filter(([k, , n]) => k === "all" || n || k === state.filter);
-  $("filters").innerHTML = filters.map(([k, label, n]) =>
-    `<button class="btn" type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${label} · ${nf.format(n)}</button>`).join("");
   renderFiles();
 }
 
 // the lists only (search, filters, "ver más"): stats, tables and their animations stay put
 function renderLists() {
   renderNear(state.files);
-  document.querySelectorAll("#filters [data-filter]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.filter === state.filter));
   renderFiles();
 }
 
 function renderFiles() {
   const files = state.files;
+  const filters = [
+    ...Object.entries(KINDS).map(([k, v]) => [k, v.label, files.filter((f) => inStatus(f, k)).length]),
+    ...Object.entries(FLAGS).map(([k, v]) => [k, v.label, files.filter(v.test).length]),
+    ["all", "Todos", files.length],
+  ].filter(([k, , n]) => k === "all" || n || k === state.filter);
+  $("filters").innerHTML = filters.map(([k, label, n]) =>
+    `<button class="btn" type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${label} · ${nf.format(n)}</button>`).join("");
   const q = query();
   const hits = q ? files.filter(matches).length : 0;
   $("search-count").textContent = q ? `${nf.format(hits)} ${hits === 1 ? "coincidencia" : "coincidencias"}` : "";
   $("search-count").classList.toggle("on", !!q);
   const list = q ? files.filter(matches)
-    : files.filter((f) => state.filter === "all" || (FLAGS[state.filter] ? FLAGS[state.filter].test(f) : f.st === state.filter));
+    : files.filter((f) => state.filter === "all" || (FLAGS[state.filter] ? FLAGS[state.filter].test(f) : inStatus(f, state.filter)));
   state.lists.files = list;
+  // "Por subir" in this list with no decision or "Subir" (a manual «No subir» is kept)
+  const up = list.filter((f) => f.st === "todo" && (!state.decisions[f.id] || state.decisions[f.id] === "upload"));
+  $("bulk").innerHTML = up.length ? `<button class="btn go" type="button" data-bulk="upload" data-list="files">${icon("cloud-upload")} Subir ${up.length === 1 ? "el que está" : `los ${nf.format(up.length)} que están`} por subir en esta lista (${gb(sum(up))})</button>
+    <span class="meta">Los que marcaste «No subir» se respetan. El progreso sale en Herramientas.</span>` : "";
+  state.bulk.files = up;
   $("files").innerHTML = list.slice(0, state.limit).map(card).join("") +
     (list.length > state.limit ? `<button class="btn more" type="button" data-more>${icon("chevrons-down")} Ver más (${nf.format(list.length - state.limit)})</button>` : "")
     || `<p class="meta">${q ? "Ningún fichero con ese nombre" : "Nada en esta categoría"}</p>`;
@@ -294,7 +312,11 @@ async function poll() {
 }
 
 async function run(job, ids) {
-  if (CONFIRM[job] && !ids && !confirm(CONFIRM[job])) return;
+  if (job === "apply" && !ids) { // Herramientas → Aplicar decisiones: everything decided and not on Immich yet
+    const all = state.files.filter((f) => UPLOADS.has(state.decisions[f.id]) && f.st !== "ok");
+    if (!all.length) return ask({ title: "No hay decisiones pendientes de subir", steps: ["Todo lo decidido ya está en Immich."], ok: null, anim: "keep" });
+    if (!(await ask(applyPlan(all, (f) => state.decisions[f.id])))) return;
+  }
   const res = await fetch("api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job, ids }) });
   const out = await res.json().catch(() => ({ message: `HTTP ${res.status}` }));
   if (!out.ok) return alert(out.message);
@@ -453,9 +475,11 @@ $("viewer").addEventListener("close", () => { // stops videos, refreshes badges 
 });
 
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-run],[data-filter],[data-more],[data-copy],[data-near],[data-near-more],[data-open]");
+  const t = e.target.closest("[data-run],[data-filter],[data-more],[data-copy],[data-near],[data-near-more],[data-open],[data-bulk],[data-apply-list]");
   if (!t) return;
   if (t.dataset.open) return openViewer(t.dataset.open, t.dataset.id);
+  if (t.dataset.bulk) return decideMany(t.dataset.bulk, state.bulk[t.dataset.list]);
+  if (t.dataset.applyList) return applyList(state.bulk[t.dataset.applyList]);
   if (t.dataset.run) run(t.dataset.run);
   if (t.dataset.filter) { state.filter = t.dataset.filter; state.limit = PAGE; renderLists(); }
   if ("more" in t.dataset) { state.limit += PAGE; renderLists(); }
@@ -466,6 +490,68 @@ document.addEventListener("click", (e) => {
   });
 });
 $("reload").addEventListener("click", load);
+// ---- confirmation popup: what is about to happen, with a small animation (Takeout → Immich, old copy → trash)
+const ANIM = `<svg viewBox="0 0 340 120" role="presentation">
+  <g class="a-box a-src"><rect x="8" y="30" width="92" height="64" rx="10"/><text x="54" y="112">Takeout</text>
+    <path d="M30 48h48M30 60h48M30 72h30"/></g>
+  <g class="a-box a-dst"><rect x="240" y="30" width="92" height="64" rx="10"/><text x="286" y="112">Immich</text></g>
+  <path class="a-track" d="M106 62H234"/>
+  <g class="a-old"><rect x="262" y="44" width="48" height="36" rx="4"/><path d="M268 74l12-14 9 9 6-6 9 11"/><path class="a-crack" d="M286 44l-6 14 8 6-6 16"/></g>
+  <g class="a-trash"><path d="M296 6h22M300 6v-3h14v3M298 6l2 20h14l2-20"/></g>
+  <g class="a-photo"><rect x="38" y="44" width="48" height="36" rx="4"/><circle cx="50" cy="54" r="4"/><path d="M44 74l12-14 9 9 6-6 9 11"/></g>
+  <g class="a-check"><circle cx="286" cy="62" r="18"/><path d="M277 62l6 6 12-12"/></g>
+</svg>`;
+function ask({ title, steps, ok = "Seguir", anim = "upload" }) {
+  const d = $("confirm");
+  $("confirm-anim").innerHTML = ANIM;
+  $("confirm-anim").className = `confirm-anim ${anim}`; // upload | replace | keep
+  $("confirm-title").textContent = title;
+  $("confirm-steps").innerHTML = steps.map((t, i) => `<li style="--i:${i}">${t}</li>`).join("");
+  $("confirm-ok").hidden = !ok;
+  $("confirm-ok").innerHTML = ok ? `${icon(anim === "keep" ? "check" : "cloud-upload")} ${esc(ok)}` : "";
+  d.returnValue = "";
+  d.showModal();
+  window.lucide?.createIcons();
+  return new Promise((done) => d.addEventListener("close", () => done(d.returnValue === "ok"), { once: true }));
+}
+function applyPlan(list, choiceOf) {
+  const n = (c) => list.filter((f) => choiceOf(f) === c);
+  const g = n("google"), both = n("both"), up = n("upload");
+  const live = list.filter((f) => f.kind === "image" && state.files.some((v) => v.live_of === f.id)).length;
+  return {
+    title: `Subir ${nf.format(list.length)} ${list.length === 1 ? "fichero" : "ficheros"} a Immich (${gb(sum(list))})`,
+    anim: g.length ? "replace" : "upload",
+    ok: "Subir",
+    steps: [
+      `Se leen de los zips del Takeout (sin descomprimirlos) y se suben uno a uno, con la fecha del JSON de Google.`,
+      up.length ? `<strong>${nf.format(up.length)}</strong> no estaban en Immich: entran nuevas.` : "",
+      g.length ? `<strong>${nf.format(g.length)}</strong> sustituyen a su copia de Immich: álbumes, favorita, descripción, valoración y etiquetas pasan a la nueva, y la vieja va a la <strong>papelera de Immich</strong> (se puede recuperar).` : "",
+      both.length ? `<strong>${nf.format(both.length)}</strong> se suben y conviven con su copia de Immich, que no se toca.` : "",
+      live ? (live === 1 ? "1 es una Live Photo: sube con su vídeo, enlazado." : `${nf.format(live)} son Live Photos: suben con su vídeo, enlazadas.`) : "",
+      `No hace falta volver a escanear. El progreso se ve en Herramientas; si algo falla, se puede repetir (lo ya subido no se sube dos veces).`,
+    ].filter(Boolean),
+  };
+}
+async function decideMany(choice, list) {
+  const plan = choice === "immich"
+    ? { title: `Quedarme con Immich en ${nf.format(list.length)} pares`, anim: "keep", ok: "Guardar decisión",
+        steps: ["Se guarda la decisión «Quedarme con Immich» en los pares sin decidir de esta lista.", "No se sube ni se borra nada: la copia de Google se queda fuera."] }
+    : applyPlan(list, () => choice);
+  if (!(await ask(plan))) return;
+  const res = await fetch("api/decide-many", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: list.map((f) => f.id), choice }) });
+  const out = await res.json().catch(() => ({ message: `HTTP ${res.status}` }));
+  if (!out.ok) return alert(out.message);
+  for (const f of list) state.decisions[f.id] ||= choice;
+  if (choice === "immich") return renderLists();
+  showTab("tools");
+  polling = true;
+  poll();
+}
+async function applyList(list) { // the decisions already taken in this list → Immich
+  if (!(await ask(applyPlan(list, (f) => state.decisions[f.id])))) return;
+  await run("apply", list.map((f) => f.id));
+  showTab("tools");
+}
 $("search").addEventListener("input", () => { state.limit = PAGE; state.nearLimit = 60; renderLists(); });
 
 // tabs (the open one is kept in the URL hash, so a reload stays there)

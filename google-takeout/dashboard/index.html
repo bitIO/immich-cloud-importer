@@ -47,6 +47,7 @@
         </div>
         <p class="note" id="near-note"></p>
         <div class="stack big" id="near-bar"></div>
+        <div class="bulk" id="near-bulk"></div>
         <div class="pairs" id="pairs"></div>
       </section>
     </div>
@@ -73,6 +74,7 @@
           <h2 id="files-title"><i data-lucide="images"></i> Fotos y vídeos</h2>
           <div class="filters" id="filters" role="group" aria-label="Filtrar"></div>
         </div>
+        <div class="bulk" id="bulk"></div>
         <div class="videos" id="files"></div>
       </section>
     </div>
@@ -94,6 +96,18 @@
   </main>
 
   <p class="error" id="error" hidden></p>
+
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <div class="confirm-anim" id="confirm-anim" aria-hidden="true"></div>
+      <h2 id="confirm-title"></h2>
+      <ul class="confirm-steps" id="confirm-steps"></ul>
+      <div class="confirm-actions">
+        <button class="btn" value="cancel">Cancelar</button>
+        <button class="btn go" value="ok" id="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="viewer" aria-labelledby="viewer-title">
     <header class="viewer-head">

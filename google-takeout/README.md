@@ -70,7 +70,14 @@ Upload for **"Quedarme con Google"** (`./takeout.py apply`, see below):
 ```
 
 The dashboard runs the same thing: **Simular decisiones** and **Aplicar decisiones** in
-Herramientas, and **Subir ahora** in the viewer for an item already decided. Uploads go
+Herramientas, **Subir ahora** in the viewer for an item already decided, and in «Fotos y vídeos»
+a button that uploads every «Por subir» file of the current filter or search (marks the ones with
+no decision as «Subir»; a manual «No subir» is kept). «Por decidir» has the same for the pairs of
+the current bucket or search: Quedarme con Google / con Immich / con las dos for every undecided pair
+(`POST /api/decide-many`; never overrides a manual choice; Immich only saves, the others also upload). On the
+right, «Subir las N decididas» uploads the pairs of that list already decided (Google / las dos) and
+not yet on Immich. Every upload asks first in a popup that explains what will happen. The buckets only list
+what is left to resolve; pairs kept with Immich or already uploaded move to «Resueltas». Uploads go
 straight to the Immich API (`POST /assets`, streamed from the zip, date from the JSON
 sidecar when there is one); a Live Photo goes up with its video, linked. Each applied
 item is recorded in `dashboard/applied.json` (never applied twice) and marked as on

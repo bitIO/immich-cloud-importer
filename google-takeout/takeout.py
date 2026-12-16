@@ -481,7 +481,7 @@ def apply(live, only):
     live_of = {i["live_of"]: i for i in st["items"] if i.get("live_of")}
     todo = [(s, c) for s, c in decisions.items() if c in UPLOADS and s not in applied and s in items and (not only or s in only)]
     say(f"{len(todo)} decisiones por aplicar{'' if live else ' (simulación: añade --live para subir)'}")
-    errors = 0
+    errors, done = 0, 0
     for sha, choice in todo:
         it = items[sha]
         if it.get("live_of") in items and decisions.get(it["live_of"]) in UPLOADS:
@@ -507,12 +507,16 @@ def apply(live, only):
                     x.update(immich="yes", asset_id=aid, trashed=False, why=None)
                     applied[x["id"]] = rec if x is it else {"choice": choice, "id": vid, "live_of": sha, "at": rec["at"]}
             save(APPLIED, applied, indent=1)
-            save(STATUS, st)  # the dashboard shows it as on Immich without a rescan
+            done += 1
+            if done % 25 == 0:
+                save(STATUS, st)  # the dashboard shows them as on Immich without a rescan (big file: not after each one)
         except (OSError, KeyError, ValueError, urllib.error.URLError, zipfile.BadZipFile) as e:
             errors += 1
             body = e.read().decode(errors="replace")[:300] if isinstance(e, urllib.error.HTTPError) else ""
             say(f"    ERROR: {e} {body}")
-    say(f"listo: {len(todo) - errors} bien, {errors} con error" if live else "simulación terminada")
+    if done:
+        save(STATUS, st)
+    say(f"listo: {done} subidas, {errors} con error" if live else "simulación terminada")
     return errors
 
 

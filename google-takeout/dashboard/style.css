@@ -277,3 +277,51 @@ button.pair-imgs:focus-visible { outline: 2px solid var(--run); outline-offset: 
 .tab:focus-visible { outline: 2px solid var(--run, currentColor); outline-offset: 2px; }
 .tab svg { width: 16px; height: 16px; }
 .panel > section:first-child { margin-top: 0; }
+.bulk { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.bulk:empty { display: none; }
+.bulk .push { margin-left: auto; }
+
+/* confirmation popup */
+#confirm { width: min(560px, 94vw); padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text); }
+#confirm[open] { animation: zoom .25s cubic-bezier(.2,.8,.2,1); }
+#confirm::backdrop { background: rgb(5 7 10 / .75); backdrop-filter: blur(4px); }
+#confirm form { padding: 22px 24px 20px; }
+#confirm h2 { margin: 6px 0 12px; font-size: 1.1rem; }
+.confirm-steps { margin: 0 0 18px; padding-left: 20px; display: grid; gap: 8px; color: var(--muted); }
+.confirm-steps li { animation: rise .35s ease both; animation-delay: calc(var(--i) * 70ms + 150ms); }
+.confirm-steps strong { color: var(--text); }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.confirm-anim { background: var(--panel-2); border-radius: 10px; padding: 8px 12px 0; }
+.confirm-anim svg { display: block; width: 100%; height: auto; overflow: visible; }
+.confirm-anim svg * { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.confirm-anim text { fill: var(--muted); stroke: none; font-size: 12px; text-anchor: middle; }
+.a-box rect { stroke: var(--border); fill: var(--panel); }
+.a-src path { stroke: var(--idle); }
+.a-dst rect { stroke: var(--run); }
+.a-track { stroke: var(--border); stroke-dasharray: 4 6; animation: march 1s linear infinite; }
+.a-photo rect, .a-photo path, .a-photo circle { stroke: var(--ok); }
+.a-photo rect { fill: var(--panel); }
+.a-photo { animation: travel 2.8s cubic-bezier(.5,0,.3,1) infinite; }
+.a-check { opacity: 0; }
+.a-check circle { stroke: var(--ok); fill: var(--panel); }
+.a-check path { stroke: var(--ok); }
+.a-old, .a-trash { display: none; }
+.a-old rect { fill: var(--panel); stroke: var(--bad); } .a-old path { stroke: var(--bad); }
+.a-trash path { stroke: var(--muted); }
+/* replace: the old Immich copy drops into the trash as the new one arrives */
+.replace .a-old, .replace .a-trash { display: inline; }
+.replace .a-old { transform-box: fill-box; transform-origin: center; animation: discard 2.8s ease-in infinite; }
+/* keep: nothing travels, the decision is just saved */
+.keep .a-photo, .keep .a-track { display: none; }
+.keep .a-check { opacity: 1; animation: pop .5s cubic-bezier(.2,.8,.2,1.4) both .1s; }
+.upload .a-check, .replace .a-check { animation: land 2.8s ease infinite; }
+@keyframes travel { 0%, 10% { transform: translateX(0); opacity: 1; } 60% { transform: translateX(210px); opacity: 1; } 75%, 100% { transform: translateX(210px); opacity: 0; } }
+@keyframes land { 0%, 62% { opacity: 0; transform: scale(.6); } 72%, 92% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+@keyframes discard { 0%, 35% { transform: translate(0, 0) rotate(0); opacity: 1; } 55% { transform: translate(14px, -46px) rotate(18deg) scale(.4); opacity: .9; } 62%, 100% { transform: translate(14px, -52px) rotate(18deg) scale(.2); opacity: 0; } }
+@keyframes march { to { stroke-dashoffset: -10; } }
+@keyframes pop { from { transform: scale(.4); opacity: 0; } }
+.a-check { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) {
+  .confirm-anim *, .confirm-steps li { animation: none !important; }
+  .a-photo { transform: translateX(105px); } .a-check { opacity: 1; } .replace .a-old { opacity: .35; }
+}
