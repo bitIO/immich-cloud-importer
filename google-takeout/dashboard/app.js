@@ -296,7 +296,8 @@ function showItem() {
   $("viewer-title").textContent = f.name;
   $("viewer-count").textContent = `${nf.format(i + 1)} / ${nf.format(list.length)}${f.sim != null ? ` · ${f.sim}% similar` : ""}${f.why ? ` · ${f.why}` : ""}`;
   const side = (who, label, body, meta) => `<section class="side" data-side="${who}">
-      <h3>${label}</h3><div class="side-media">${body}</div><p class="meta" id="meta-${who}">${meta}</p></section>`;
+      <h3>${label}</h3><div class="side-media">${body}</div><p class="meta" id="meta-${who}">${meta}</p>
+      <ul class="facts" id="facts-${who}"></ul></section>`;
   $("sides").className = `sides ${pairMode ? "two" : ""}`;
   $("sides").innerHTML = side("google", `${icon("package-open")} Google (Takeout)`, mediaTag(`media/${f.id}`, video),
       `${esc(when(f.taken))} · ${mb(f.size)}<span class="dims"></span>${f.albums.length ? ` · ${esc(f.albums.join(", "))}` : ""}`) +
@@ -308,6 +309,11 @@ function showItem() {
     $("sides").querySelector('[data-side="google"] .dims').textContent = ` · ${dims(...f._dims)}`;
     markBigger(f);
   });
+  fetch(`api/media-info/${f.id}`).then((r) => r.json()).then((m) => {
+    if (state.view?.list[state.view.i] !== f || !m.ok) return;
+    f._file = m;
+    renderFacts(f);
+  }).catch(() => {});
   if (f.asset_id) {
     fetch(`api/asset/${f.asset_id}`).then((r) => r.json()).then((a) => {
       if (state.view?.list[state.view.i] !== f) return; // moved on
@@ -318,8 +324,9 @@ function showItem() {
           `<p class="broken">${icon("triangle-alert")} En Immich este fichero está roto (${nf.format(a.size)} bytes). Quédate con la de Google.</p>`;
       window.lucide?.createIcons();
       $("meta-immich").innerHTML = [esc(a.name), a.date ? esc(a.date.slice(0, 16).replace("T", " ")) + " UTC" : "",
-        a.size ? mb(a.size) : "", dims(a.width, a.height), esc(a.camera ?? "")].filter(Boolean).join(" · ");
+        a.size ? mb(a.size) : "", dims(a.width, a.height)].filter(Boolean).join(" · ");
       markBigger(f);
+      renderFacts(f);
     }).catch(() => { $("meta-immich").textContent = "No se pudieron leer los datos de Immich"; });
   }
   const current = state.decisions[f.id];
@@ -327,6 +334,40 @@ function showItem() {
     `<button class="btn ${c === "immich" || c === "discard" ? "" : "go"}" type="button" data-choice="${c}" title="${CHOICES[c].title}" aria-pressed="${current === c}">
       ${icon(CHOICES[c].icon)} ${CHOICES[c].label} <kbd>${CHOICES[c].key}</kbd></button>`).join("") +
     `<button class="btn" type="button" data-step="1">${icon("skip-forward")} Saltar <kbd>S</kbd></button>`;
+  window.lucide?.createIcons();
+}
+
+// metadata of both copies, and what the Google copy lacks that Immich has (copied over on upload, see README)
+const gps = (lat, lon) => (lat != null && lon != null ? `${lat.toFixed(4)}, ${lon.toFixed(4)}` : null);
+const fact = (ic, label, value, cls = "") => `<li class="${cls}">${icon(ic)} <span>${label}</span> <strong>${esc(value ?? "—")}</strong></li>`;
+function renderFacts(f) {
+  const g = f._file, a = f._immich;
+  if (g) $("facts-google").innerHTML = [
+    fact("camera", "Cámara", g.camera, !g.camera && a?.camera ? "miss" : ""),
+    fact("calendar", "Fecha EXIF", g.date, !g.date && a?.date ? "miss" : ""),
+    fact("map-pin", "GPS", gps(g.lat, g.lon), g.lat == null && a?.lat != null ? "miss" : ""),
+    f.albums.length ? fact("book-image", "Álbumes Google", f.albums.join(", ")) : "",
+    f.fav ? fact("heart", "Favorita en Google", "sí") : "",
+    f.desc ? fact("text", "Descripción Google", f.desc) : "",
+  ].join("");
+  if (a && $("facts-immich")) $("facts-immich").innerHTML = [
+    fact("camera", "Cámara", a.camera),
+    fact("map-pin", "GPS", [gps(a.lat, a.lon), a.place].filter(Boolean).join(" · ") || null),
+    a.albums?.length ? fact("book-image", "Álbumes", a.albums.join(", "), "keep") : "",
+    a.people?.length ? fact("users", "Personas", a.people.join(", "), "warn") : "",
+    a.favorite ? fact("heart", "Favorita", "sí", "keep") : "",
+    a.rating ? fact("star", "Valoración", "★".repeat(a.rating), "keep") : "",
+    a.description ? fact("text", "Descripción", a.description, "keep") : "",
+    a.tags?.length ? fact("tag", "Etiquetas", a.tags.join(", "), "keep") : "",
+  ].join("");
+  const kept = a ? [a.albums?.length && "álbumes", a.favorite && "favorita", a.rating && "valoración", a.description && "descripción", a.tags?.length && "etiquetas"].filter(Boolean) : [];
+  if (a && $("facts-immich") && f.st === "probable" && (kept.length || a.people?.length))
+    $("facts-immich").insertAdjacentHTML("beforeend", `<li class="miss-note">${icon("info")} Con «Quedarme con Google»: ${
+      kept.length ? `${kept.join(", ")} se copian a la nueva` : ""}${kept.length && a.people?.length ? "; " : ""}${
+      a.people?.length ? "personas: Immich las vuelve a reconocer y se comprueba tras subir; la copia de Immich va a la papelera, no se borra" : ""}.</li>`);
+  const missing = g && a ? [!g.camera && a.camera && "cámara", !g.date && a.date && "fecha", g.lat == null && a.lat != null && "GPS"].filter(Boolean) : [];
+  if (missing.length) $("facts-google").insertAdjacentHTML("afterbegin",
+    `<li class="miss-note">${icon("triangle-alert")} Al fichero de Google le falta ${missing.join(", ")}: si te quedas con Google se copia de Immich al subir.</li>`);
   window.lucide?.createIcons();
 }
 

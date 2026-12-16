@@ -39,6 +39,27 @@ are read together. A photo in an album is stored twice (year folder + album fold
 same bytes. Sidecars are `<name>.supplemental-metadata.json`, truncated by Google on
 long names; `<name>(1).jpg` pairs with `<name>.jpg.supplemental-metadata(1).json`.
 
+## Keeping Immich's metadata when the Google copy wins
+
+The viewer shows the metadata of both copies: camera, EXIF date and GPS read from the
+Takeout file (macOS ImageIO via `image-meta.js`, `ffprobe` for videos), plus what Immich
+has. A sample of 150 "probable" pairs (2026-12-16) showed that Google files keep their
+EXIF: only 3 lacked the GPS. What lives only in Immich is what could be lost: named
+people (51% of the pairs), descriptions (12%), and rarely albums or favorites.
+
+Planned upload for **"Quedarme con Google"** (not built yet; dry run first):
+
+1. Upload the Google file.
+2. `PUT /assets/copy` old → new: albums, favorite, stack, shared links, sidecar (what
+   Immich's own duplicate review uses).
+3. `PUT /assets/{new}`: description and rating from the old asset; date and GPS only
+   if the Google file lacks them. Tags re-added to the new asset.
+4. Faces are not copied: Immich re-detects them and matches them to the named people.
+   After the face jobs run, compare the named people old vs new and report any missing.
+5. The old asset goes to Immich's **trash** (recoverable), never deleted outright.
+
+"Quedarme con las dos" uploads the Google file and leaves the Immich one untouched.
+
 ## Upload: which tool
 
 `apple-photos/` and `videos/` upload with the official Immich CLI (`immich upload`).

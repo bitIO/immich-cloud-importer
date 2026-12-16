@@ -255,3 +255,9 @@ button.pair-imgs { width: 100%; padding: 0; border: 0; cursor: zoom-in; font: in
 button.pair-imgs:focus-visible { outline: 2px solid var(--run); outline-offset: -2px; }
 @media (max-width: 760px) { .sides.two { grid-template-columns: minmax(0, 1fr); } .side-media { height: 40vh; } }
 .broken { color: var(--bad); display: flex; gap: 8px; align-items: center; padding: 16px; text-align: center; }
+.facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: .8rem; color: var(--muted); }
+.facts li { display: flex; gap: 6px; align-items: center; }
+.facts li strong { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+.facts li.miss strong, .facts .miss-note { color: var(--warn); }
+.facts li.keep svg { color: var(--ok); }
+.facts li.warn svg { color: var(--warn); }

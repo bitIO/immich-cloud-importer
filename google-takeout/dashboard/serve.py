@@ -5,7 +5,8 @@
   GET  /immich-thumbs/<asset id>.webp  -> Immich's thumbnail of a "probable" match (API key stays here)
   GET  /media/<sha1>                   -> the Takeout file itself, for the viewer (HEIC etc. -> JPEG), with Range
   GET  /immich-media/<asset id>[?video=1] -> Immich preview (photo) or playable video, proxied with Range
-  GET  /api/asset/<asset id>           -> a few fields of the Immich asset (size, resolution, camera)
+  GET  /api/asset/<asset id>           -> a few fields of the Immich asset (size, resolution, camera, GPS, albums, people)
+  GET  /api/media-info/<sha1>          -> camera, date and GPS embedded in the Takeout file (ImageIO / ffprobe)
   POST /api/decide {"id": sha1, "choice": ...} -> dashboard/decisions.json (google|immich|both|upload|discard|null)
   POST /api/run {"job": "scan"}        -> runs ../takeout.py scan, output in dashboard/job.log
   GET  /api/job                        -> {job, running, rc, log}
@@ -22,6 +23,8 @@ ITHUMB = re.compile(r"^/immich-thumbs/([0-9a-f-]{36})\.webp$")
 MEDIA_RE = re.compile(r"^/media/([0-9a-f]{40})$")
 IMEDIA_RE = re.compile(r"^/immich-media/([0-9a-f-]{36})$")
 ASSET_RE = re.compile(r"^/api/asset/([0-9a-f-]{36})$")
+INFO_RE = re.compile(r"^/api/media-info/([0-9a-f]{40})$")
+IMAGE_META_JS = os.path.join(DIR, "..", "image-meta.js")
 CHOICES = ("google", "immich", "both", "upload", "discard", None)
 BROWSER_IMG = {".jpg", ".jpeg", ".png", ".gif", ".webp"}  # anything else (HEIC, TIFF, BMP, no ext) -> JPEG
 AUTH = os.path.expanduser("~/.config/immich/auth.yml")
@@ -66,7 +69,42 @@ def asset_info(asset_id):
     return {"type": a.get("type"), "name": a.get("originalFileName"), "date": a.get("fileCreatedAt"),
             "size": e.get("fileSizeInByte"), "width": e.get("exifImageWidth"), "height": e.get("exifImageHeight"),
             "camera": " ".join(x for x in (e.get("make"), e.get("model")) if x) or None,
+            "lat": e.get("latitude"), "lon": e.get("longitude"), "place": ", ".join(x for x in (e.get("city"), e.get("country")) if x) or None,
+            "description": e.get("description") or None, "favorite": a.get("isFavorite"), "rating": e.get("rating"),
+            "people": [p["name"] for p in a.get("people") or [] if p.get("name")], "tags": [t.get("value") for t in a.get("tags") or []],
             "live_video": a.get("livePhotoVideoId"), "path": a.get("originalPath")}
+
+
+def asset_albums(asset_id):
+    with immich(f"/albums?assetId={asset_id}") as r:
+        return [x["albumName"] for x in json.load(r)]
+
+
+def file_meta(sha1):
+    """Camera, date and GPS embedded in the Takeout file itself (Google may have stripped them)."""
+    src = sources().get(sha1)
+    if not src or not media_file(sha1):
+        return None
+    zpath, member, kind = src
+    ext = os.path.splitext(member)[1].lower()
+    path = os.path.join(MEDIA, sha1 + (ext if kind == "video" or ext in BROWSER_IMG else ".jpg"))  # sips keeps EXIF
+    if kind == "video":
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", path],
+                             capture_output=True, text=True, timeout=60).stdout
+        tags = {k.lower(): v for k, v in (json.loads(out or "{}").get("format", {}).get("tags") or {}).items()}
+        loc = re.match(r"([+-][\d.]+)([+-][\d.]+)", tags.get("com.apple.quicktime.location.iso6709") or tags.get("location") or "")
+        camera = " ".join(x for x in (tags.get("com.apple.quicktime.make"), tags.get("com.apple.quicktime.model")) if x)
+        return {"camera": camera or None, "date": tags.get("com.apple.quicktime.creationdate") or tags.get("creation_time"),
+                "lat": float(loc[1]) if loc else None, "lon": float(loc[2]) if loc else None}
+    out = subprocess.run(["osascript", "-l", "JavaScript", IMAGE_META_JS, os.path.abspath(path)],
+                         capture_output=True, text=True, timeout=60).stdout
+    d = json.loads(out or "{}")
+    tiff, exif, gps = d.get("{TIFF}", {}), d.get("{Exif}", {}), d.get("{GPS}", {})
+    lat, lon = gps.get("Latitude"), gps.get("Longitude")
+    return {"camera": " ".join(x for x in (tiff.get("Make"), tiff.get("Model")) if x) or None,
+            "date": exif.get("DateTimeOriginal") or tiff.get("DateTime"),
+            "lat": -lat if lat is not None and gps.get("LatitudeRef") == "S" else lat,
+            "lon": -lon if lon is not None and gps.get("LongitudeRef") == "W" else lon}
 
 
 def file_lock(key):
@@ -271,10 +309,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_error(404)
             try:
                 if path.startswith("/api/"):
-                    return self.reply(200, "ok", **asset_info(m[1]))
+                    return self.reply(200, "ok", **asset_info(m[1]), albums=asset_albums(m[1]))
                 return self.proxy_immich(m[1], "video=1" in self.path)
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
                 return self.send_error(502, f"Immich: {e}")
+        if m := INFO_RE.match(path):
+            try:
+                info = file_meta(m[1])
+            except (OSError, ValueError, zipfile.BadZipFile, subprocess.SubprocessError):
+                info = None
+            return self.reply(200, "ok", **info) if info else self.send_error(404)
         if m := ITHUMB.match(path):
             try:
                 dst = immich_thumb(m[1])
