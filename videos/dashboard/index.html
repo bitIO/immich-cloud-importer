@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vídeos de hockey → Immich</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1><i data-lucide="clapperboard"></i> Vídeos de hockey → Immich</h1>
+      <p class="meta" id="meta">Cargando status.json…</p>
+    </div>
+    <button class="btn" id="reload" type="button"><i data-lucide="refresh-cw"></i> Recargar</button>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="ring" id="ring" role="img" aria-label="Progreso">
+        <div class="ring-inner"><strong id="ring-pct">0%</strong><span>ya en Immich</span></div>
+      </div>
+      <div class="kpis" id="kpis"></div>
+    </section>
+
+    <section aria-labelledby="actions-title">
+      <h2 id="actions-title"><i data-lucide="terminal"></i> Herramientas</h2>
+      <div class="actions">
+        <div class="row" role="group" aria-label="Lanzar tareas">
+          <button class="btn" type="button" data-run="scan"><i data-lucide="scan-search"></i> Escanear disco + Immich</button>
+          <button class="btn" type="button" data-run="dupes"><i data-lucide="copy"></i> Informe de duplicados</button>
+          <button class="btn" type="button" data-run="move-dupes"><i data-lucide="folder-input"></i> Simular mover duplicados</button>
+          <button class="btn danger" type="button" data-run="move-dupes-live" data-confirm="¿Mover las copias y los vídeos marcados como duplicado a _duplicados/? No se borra nada."><i data-lucide="folder-input"></i> Mover duplicados</button>
+          <button class="btn" type="button" data-run="upload"><i data-lucide="list-checks"></i> Simular subida</button>
+          <button class="btn go" type="button" data-run="upload-live" data-confirm="¿Subir a Immich los vídeos que faltan y añadir todos al álbum?"><i data-lucide="cloud-upload"></i> Subir a Immich</button>
+        </div>
+        <div class="job-head" id="job-head" aria-live="polite">Ninguna tarea lanzada desde la web</div>
+        <pre class="job" id="job" hidden></pre>
+        <div id="cli"></div>
+      </div>
+    </section>
+
+    <section id="dupes-section" aria-labelledby="dupes-title">
+      <div class="section-head">
+        <h2 id="dupes-title"><i data-lucide="copy"></i> Duplicados</h2>
+        <span class="meta" id="dupes-count"></span>
+      </div>
+      <p class="detail" id="dupes-note"></p>
+      <div class="groups" id="groups"></div>
+    </section>
+
+    <section aria-labelledby="videos-title">
+      <div class="section-head">
+        <h2 id="videos-title"><i data-lucide="film"></i> Vídeos</h2>
+        <div class="filters" id="filters" role="group" aria-label="Filtrar vídeos"></div>
+      </div>
+      <div class="videos" id="videos"></div>
+    </section>
+  </main>
+
+  <p class="error" id="error" hidden></p>
+
+  <dialog id="viewer" aria-labelledby="viewer-title">
+    <header class="viewer-head">
+      <h2 id="viewer-title"></h2>
+      <form method="dialog"><button class="btn" aria-label="Cerrar"><i data-lucide="x"></i></button></form>
+    </header>
+    <div class="viewer-main">
+      <button class="nav" id="prev" type="button" aria-label="Anterior"><i data-lucide="chevron-left"></i></button>
+      <div class="stage" id="stage"></div>
+      <button class="nav" id="next" type="button" aria-label="Siguiente"><i data-lucide="chevron-right"></i></button>
+    </div>
+    <div class="caption" id="caption" aria-live="polite"></div>
+    <div class="strip" id="strip"></div>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,11 @@
+.DS_Store
+.envrc
+*.log
+# Takeout archives and extracted data: personal photos
+*.zip
+*.tgz
+*.tar.gz
+takeout/
+takeout-extracted/
+# working data (reports, logs, state)
+immich-import/

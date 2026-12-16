@@ -1,4 +1,4 @@
-# Copy to `.envrc` (gitignored) and adjust for your machine.
+# Copy to `apple-photos/.envrc` (gitignored) and adjust for your machine.
 # `.envrc` may hold personal paths or secrets — keep it OUT of git.
 # Load with: direnv allow
 
@@ -14,7 +14,7 @@ CYAN=$(printf '\033[36m')
 YELLOW=$(printf '\033[33m')
 RESET=$(printf '\033[0m')
 
-printf '%s%sImmich Photos Migration%s\n' "$CYAN" "$BOLD" "$RESET"
+printf '%s%sApple Photos → Immich%s\n' "$CYAN" "$BOLD" "$RESET"
 printf '%s──────────────%s\n' "$DIM" "$RESET"
 
 show_command() {

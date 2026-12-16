@@ -1,0 +1,10 @@
+# Copy to `videos/.envrc` (gitignored) and adjust. Load with: direnv allow
+export VIDEOS_DIR="/Volumes/T9/hockey-videos"
+export IMMICH_ALBUM="Hockey"
+
+printf '\033[36m\033[1mHockey videos → Immich\033[0m\n'
+printf '  \033[32m./videos.py scan\033[0m               inventory + Immich check (dashboard/status.json)\n'
+printf '  \033[32m./videos.py dupes\033[0m              duplicate report\n'
+printf '  \033[32m./videos.py move-dupes [--live]\033[0m  move duplicates to _duplicados/ (dry run by default)\n'
+printf '  \033[32m./videos.py upload [--live]\033[0m      upload missing videos + album (dry run by default)\n'
+printf '  \033[32mpython3 dashboard/serve.py\033[0m     dashboard on http://localhost:8001\n\n'

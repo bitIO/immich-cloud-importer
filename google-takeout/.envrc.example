@@ -1,0 +1,8 @@
+# Copy to `google-takeout/.envrc` (gitignored) and adjust. Load with: direnv allow
+export TAKEOUT_DIR="/Volumes/T9/google-takeout"   # folder with the Takeout .zip parts (outside the repo)
+export IMMICH_SERVER="http://your-immich:2283"    # immich-go takes the server URL...
+# export IMMICH_API_KEY=...                       # ...and an API key: prefer immich-go's own login/env over writing it here
+export IMMICH_TAKEOUT_TAG="google-takeout"        # tag applied to every uploaded asset, to find or undo the batch
+
+printf '\033[36m\033[1mGoogle Photos (Takeout) → Immich\033[0m  (planned: no scripts yet, see README.md)\n'
+printf '  \033[32mimmich-go upload from-google-photos --dry-run "$TAKEOUT_DIR"/*.zip\033[0m  planned dry run\n\n'

@@ -1,6 +1,6 @@
 # Migration dashboard
 
-Static web page that shows the state of the iCloud Photos → Immich migration:
+Static web page that shows the state of the Apple Photos → Immich migration (`apple-photos/`):
 per-year progress, what is already on Immich, what is missing, and every problem
 with the command that fixes it. Problem photos can be browsed in a viewer.
 
@@ -10,6 +10,7 @@ via unpkg (needs internet).
 ## Usage
 
 ```bash
+# from apple-photos/
 dashboard/build-status.sh            # local state only (~15 s)
 dashboard/build-status.sh --sync     # + Immich comparison and thumbnails (several minutes)
 python3 dashboard/serve.py                 # open http://localhost:8000 (localhost only)
