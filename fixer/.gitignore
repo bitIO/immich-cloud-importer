@@ -5,3 +5,4 @@
 dashboard/status.json
 dashboard/applied.json
 dashboard/*.tmp
+__pycache__/
