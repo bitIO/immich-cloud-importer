@@ -165,7 +165,7 @@ function card(f) {
 
 function render() {
   const d = state.data;
-  const files = d.items.map((f) => ({ ...f, st: fileStatus(f) }));
+  const files = state.files = d.items.map((f) => ({ ...f, st: fileStatus(f) }));
   const by = (k) => files.filter((f) => f.st === k);
   const onImmich = by("ok").length + by("probable").length;
   const pct = files.length ? Math.floor((onImmich / files.length) * 1000) / 10 : 0;
@@ -221,7 +221,18 @@ function render() {
   ].filter(([k, , n]) => k === "all" || n || k === state.filter);
   $("filters").innerHTML = filters.map(([k, label, n]) =>
     `<button class="btn" type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${label} · ${nf.format(n)}</button>`).join("");
+  renderFiles();
+}
 
+// the lists only (search, filters, "ver más"): stats, tables and their animations stay put
+function renderLists() {
+  renderNear(state.files);
+  document.querySelectorAll("#filters [data-filter]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.filter === state.filter));
+  renderFiles();
+}
+
+function renderFiles() {
+  const files = state.files;
   const q = query();
   const hits = q ? files.filter(matches).length : 0;
   $("search-count").textContent = q ? `${nf.format(hits)} ${hits === 1 ? "coincidencia" : "coincidencias"}` : "";
@@ -438,7 +449,7 @@ $("viewer").addEventListener("click", (e) => {
   if (t?.dataset.step) step(+t.dataset.step);
 });
 $("viewer").addEventListener("close", () => { // stops videos, refreshes badges (unless reopened meanwhile)
-  if (!$("viewer").open) { $("sides").innerHTML = ""; render(); }
+  if (!$("viewer").open) { $("sides").innerHTML = ""; renderLists(); }
 });
 
 document.addEventListener("click", (e) => {
@@ -446,16 +457,16 @@ document.addEventListener("click", (e) => {
   if (!t) return;
   if (t.dataset.open) return openViewer(t.dataset.open, t.dataset.id);
   if (t.dataset.run) run(t.dataset.run);
-  if (t.dataset.filter) { state.filter = t.dataset.filter; state.limit = PAGE; render(); }
-  if ("more" in t.dataset) { state.limit += PAGE; render(); }
-  if (t.dataset.near) { state.near = t.dataset.near; state.nearLimit = 60; render(); }
-  if ("nearMore" in t.dataset) { state.nearLimit += 60; render(); }
+  if (t.dataset.filter) { state.filter = t.dataset.filter; state.limit = PAGE; renderLists(); }
+  if ("more" in t.dataset) { state.limit += PAGE; renderLists(); }
+  if (t.dataset.near) { state.near = t.dataset.near; state.nearLimit = 60; renderLists(); }
+  if ("nearMore" in t.dataset) { state.nearLimit += 60; renderLists(); }
   if (t.dataset.copy) navigator.clipboard.writeText(t.dataset.copy).then(() => {
     t.classList.add("done"); setTimeout(() => t.classList.remove("done"), 1200);
   });
 });
 $("reload").addEventListener("click", load);
-$("search").addEventListener("input", () => { state.limit = PAGE; state.nearLimit = 60; render(); });
+$("search").addEventListener("input", () => { state.limit = PAGE; state.nearLimit = 60; renderLists(); });
 
 // tabs (the open one is kept in the URL hash, so a reload stays there)
 function showTab(name) {
