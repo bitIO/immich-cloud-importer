@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Google Photos Takeout -> Immich: inventory of the zips, duplicates, and what Immich already has.
 
-    ./takeout.py scan        # read every zip in $TAKEOUT_DIR (no extraction) -> dashboard/status.json
+    ./takeout.py scan                   # read every zip in $TAKEOUT_DIR (no extraction) -> dashboard/status.json
+    ./takeout.py apply [--live] [sha1…] # carry out dashboard/decisions.json (all pending, or only these); dry run without --live
 
-Read-only: it never writes to the zips or to Immich. Hashing ~250 GB takes a while the first time;
+scan is read-only: it never writes to the zips or to Immich. apply uploads to Immich only with --live. Hashing ~250 GB takes a while the first time;
 hashes are cached in dashboard/cache.json, so a re-run (e.g. once Immich is reachable) is quick.
 Config (env, see .envrc.example): TAKEOUT_DIR. Immich url/key: ~/.config/immich/auth.yml.
 
@@ -17,6 +18,7 @@ import concurrent.futures as cf, datetime, glob, hashlib, json, os, re, shutil, 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DASH = os.path.join(ROOT, "dashboard")
 STATUS, CACHE = os.path.join(DASH, "status.json"), os.path.join(DASH, "cache.json")
+DECISIONS, APPLIED = os.path.join(DASH, "decisions.json"), os.path.join(DASH, "applied.json")
 TAKEOUT_DIR = os.environ.get("TAKEOUT_DIR", "/Volumes/T9/google-takeout")
 AUTH = os.path.expanduser("~/.config/immich/auth.yml")
 VIDEO_EXT = {".mov", ".mp4", ".m4v", ".avi", ".mts", ".m2ts", ".3gp", ".mkv", ".wmv", ".mpg", ".mpeg", ".webm"}
@@ -43,7 +45,7 @@ def save(path, data, indent=None):
     os.replace(path + ".tmp", path)  # atomic: the dashboard never reads a half-written file
 
 
-# ---- Immich API (read-only calls) ---------------------------------------------
+# ---- Immich API ---------------------------------------------------------------
 def immich_conf():
     conf = dict(l.split(":", 1) for l in open(AUTH) if ":" in l)
     return conf["url"].strip().rstrip("/"), conf["key"].strip()
@@ -54,7 +56,8 @@ def api(method, path, body=None):
     req = urllib.request.Request(url + path, method=method, data=None if body is None else json.dumps(body).encode(),
                                  headers={"x-api-key": key, "Content-Type": "application/json", "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=120) as r:
-        return json.load(r)
+        raw = r.read()
+        return json.loads(raw) if raw else None  # 204 No Content
 
 
 def immich_assets():
@@ -403,8 +406,122 @@ def compare_probables(items, zips, cache):
             it["sim"] = p.get("sim")
 
 
+# ---- apply the dashboard's decisions ------------------------------------------
+UPLOADS = {"google", "both", "upload"}  # "immich" and "discard" mean: leave the Google file out, nothing to do
+
+
+def iso(ts):
+    return datetime.datetime.fromtimestamp(ts, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def upload(zpath, it, live_video=None):
+    """Stream one Takeout file into POST /assets (multipart built in a temp file, never fully in memory)."""
+    url, key = immich_conf()
+    boundary = "takeout" + it["id"]
+    with zipfile.ZipFile(zpath) as zf, tempfile.TemporaryDirectory() as tmp:
+        info = zf.getinfo(it["src"][1])
+        when = iso(it["taken"]) if it.get("taken") else datetime.datetime(*info.date_time).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        fields = {"fileCreatedAt": when, "fileModifiedAt": when, "filename": it["name"], "isFavorite": str(bool(it.get("fav"))).lower()}
+        if live_video:
+            fields["livePhotoVideoId"] = live_video
+        body = os.path.join(tmp, "body")
+        name = it["name"].replace('"', "_").replace("\r", "_").replace("\n", "_")
+        with open(body, "wb") as o:
+            for k, v in fields.items():
+                o.write(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+            o.write(f'--{boundary}\r\nContent-Disposition: form-data; name="assetData"; filename="{name}"\r\n'
+                    f"Content-Type: application/octet-stream\r\n\r\n".encode())
+            with zf.open(info) as f:
+                shutil.copyfileobj(f, o, 1 << 20)
+            o.write(f"\r\n--{boundary}--\r\n".encode())
+        with open(body, "rb") as data:
+            req = urllib.request.Request(url + "/assets", data=data, method="POST", headers={
+                "x-api-key": key, "Accept": "application/json", "Content-Length": str(os.path.getsize(body)),
+                "Content-Type": f"multipart/form-data; boundary={boundary}"})
+            with urllib.request.urlopen(req, timeout=3600) as r:
+                return json.load(r)  # {"id", "status": "created" | "duplicate"}
+
+
+def carry_over(old_id, new_id):
+    """Google copy wins: keep what only Immich had (README «Keeping Immich's metadata»), old copy -> Immich trash."""
+    old = api("GET", f"/assets/{old_id}")
+    api("PUT", "/assets/copy", {"sourceId": old_id, "targetId": new_id, "albums": True, "favorite": True,
+                                "sharedLinks": True, "stack": True, "sidecar": True})
+    e = old.get("exifInfo") or {}
+    for _ in range(30):  # date/GPS only if the Google file has none: wait for Immich to read its metadata
+        new_e = api("GET", f"/assets/{new_id}").get("exifInfo") or {}
+        if new_e.get("fileSizeInByte"):
+            break
+        time.sleep(2)
+    else:
+        say("    aviso: Immich aún no ha leído los metadatos de la nueva; fecha/GPS no se rellenan")
+        new_e = None
+    patch = {k: v for k, v in (("description", e.get("description")), ("rating", e.get("rating"))) if v}
+    if new_e is not None:
+        if not new_e.get("dateTimeOriginal") and e.get("dateTimeOriginal"):
+            patch["dateTimeOriginal"] = e["dateTimeOriginal"]
+        if new_e.get("latitude") is None and e.get("latitude") is not None:
+            patch.update(latitude=e["latitude"], longitude=e["longitude"])
+    if patch:
+        api("PUT", f"/assets/{new_id}", patch)
+    if tags := [t["id"] for t in old.get("tags") or []]:
+        api("PUT", "/tags/assets", {"tagIds": tags, "assetIds": [new_id]})
+    api("DELETE", "/assets", {"ids": [old_id], "force": False})  # trash, restorable from Immich
+    return {"copied": sorted(patch) + (["tags"] if tags else []),
+            "people": [p["name"] for p in old.get("people") or [] if p.get("name")]}  # shortcut: people are re-detected by Immich, not checked yet
+
+
+def apply(live, only):
+    st = load(STATUS, None)
+    if not st:
+        sys.exit("no hay dashboard/status.json: ejecuta ./takeout.py scan")
+    items = {i["id"]: i for i in st["items"]}
+    zips = [os.path.join(st["takeout_dir"], z["name"]) for z in st["zips"]]
+    decisions, applied = load(DECISIONS, {}), load(APPLIED, {})
+    live_of = {i["live_of"]: i for i in st["items"] if i.get("live_of")}
+    todo = [(s, c) for s, c in decisions.items() if c in UPLOADS and s not in applied and s in items and (not only or s in only)]
+    say(f"{len(todo)} decisiones por aplicar{'' if live else ' (simulación: añade --live para subir)'}")
+    errors = 0
+    for sha, choice in todo:
+        it = items[sha]
+        if it.get("live_of") in items and decisions.get(it["live_of"]) in UPLOADS:
+            continue  # the motion part goes up with its photo
+        old = it["asset_id"] if choice == "google" and it["immich"] == "probable" else None
+        video = live_of.get(sha) if it["kind"] == "image" else None
+        if video and video["immich"] == "yes":
+            video = None
+        say(f"· {it['name']} ({choice}): subir{' + su vídeo Live' if video else ''}"
+            f"{f', copiar álbumes/favorita/descripción de {old} y mandar esa a la papelera' if old else ''}")
+        if not live:
+            continue
+        try:
+            vid = upload(zips[video["src"][0]], video)["id"] if video else None
+            res = upload(zips[it["src"][0]], it, vid)
+            rec = {"choice": choice, "id": res["id"], "status": res["status"], "at": datetime.datetime.now().isoformat(timespec="seconds")}
+            if old:
+                rec.update(old=old, **carry_over(old, res["id"]))
+            say(f"    {res['status']} → {res['id']}" + (f" · copiado: {', '.join(rec['copied']) or 'nada'}" if old else "")
+                + (f" · personas a revisar: {', '.join(rec['people'])}" if rec.get("people") else ""))
+            for x, aid in ((it, res["id"]), (video, vid)):
+                if x:
+                    x.update(immich="yes", asset_id=aid, trashed=False, why=None)
+                    applied[x["id"]] = rec if x is it else {"choice": choice, "id": vid, "live_of": sha, "at": rec["at"]}
+            save(APPLIED, applied, indent=1)
+            save(STATUS, st)  # the dashboard shows it as on Immich without a rescan
+        except (OSError, KeyError, ValueError, urllib.error.URLError, zipfile.BadZipFile) as e:
+            errors += 1
+            body = e.read().decode(errors="replace")[:300] if isinstance(e, urllib.error.HTTPError) else ""
+            say(f"    ERROR: {e} {body}")
+    say(f"listo: {len(todo) - errors} bien, {errors} con error" if live else "simulación terminada")
+    return errors
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd != "scan":
+    if cmd == "scan":
+        scan()
+    elif cmd == "apply":
+        args = sys.argv[2:]
+        sys.exit(1 if apply("--live" in args, {a for a in args if re.fullmatch(r"[0-9a-f]{40}", a)}) else 0)
+    else:
         sys.exit(__doc__)
-    scan()

@@ -69,6 +69,12 @@ code { font: 0.85em ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* years */
 .section-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
 .section-head h2 { margin: 0; }
+.search-row { display: flex; align-items: center; margin: 20px 0 8px; }
+.search-count { flex: none; max-width: 0; opacity: 0; margin-left: 0; overflow: hidden; white-space: nowrap; color: var(--muted);
+  font-size: .9rem; transition: max-width .25s ease, opacity .2s ease, margin-left .25s ease; }
+.search-count.on { max-width: 200px; opacity: 1; margin-left: 14px; }
+@media (prefers-reduced-motion: reduce) { .search-count { transition: none; } }
+.search { flex: 1; min-width: 0; width: 100%; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; }
 .years { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 .year {
@@ -261,3 +267,13 @@ button.pair-imgs:focus-visible { outline: 2px solid var(--run); outline-offset: 
 .facts li.miss strong, .facts .miss-note { color: var(--warn); }
 .facts li.keep svg { color: var(--ok); }
 .facts li.warn svg { color: var(--warn); }
+
+/* tabs under the KPIs */
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border: 0; border-bottom: 2px solid transparent;
+  background: none; color: var(--muted, inherit); font: inherit; cursor: pointer; margin-bottom: -1px; }
+.tab:hover { color: var(--text); }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--run, currentColor); font-weight: 600; }
+.tab:focus-visible { outline: 2px solid var(--run, currentColor); outline-offset: 2px; }
+.tab svg { width: 16px; height: 16px; }
+.panel > section:first-child { margin-top: 0; }

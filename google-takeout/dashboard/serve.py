@@ -9,6 +9,7 @@
   GET  /api/media-info/<sha1>          -> camera, date and GPS embedded in the Takeout file (ImageIO / ffprobe)
   POST /api/decide {"id": sha1, "choice": ...} -> dashboard/decisions.json (google|immich|both|upload|discard|null)
   POST /api/run {"job": "scan"}        -> runs ../takeout.py scan, output in dashboard/job.log
+  POST /api/run {"job": "apply-dry"|"apply", "ids": [sha1…]?} -> ../takeout.py apply [--live] (decisions -> Immich)
   GET  /api/job                        -> {job, running, rc, log}
 
     python3 dashboard/serve.py [port]      # default 8002, localhost only
@@ -28,7 +29,7 @@ IMAGE_META_JS = os.path.join(DIR, "..", "image-meta.js")
 CHOICES = ("google", "immich", "both", "upload", "discard", None)
 BROWSER_IMG = {".jpg", ".jpeg", ".png", ".gif", ".webp"}  # anything else (HEIC, TIFF, BMP, no ext) -> JPEG
 AUTH = os.path.expanduser("~/.config/immich/auth.yml")
-JOBS = {"scan": ["scan"]}  # the web can only run these
+JOBS = {"scan": ["scan"], "apply-dry": ["apply"], "apply": ["apply", "--live"]}  # the web can only run these
 lock = threading.Lock()
 job = {"job": None, "proc": None, "rc": None}
 _src = {"mtime": None, "map": {}, "assets": set()}
@@ -264,13 +265,13 @@ def make_thumb(sha1):
     return dst
 
 
-def start(name):
+def start(name, ids=()):
     with lock:
         if job["proc"] and job["proc"].poll() is None:
             return False
         log = open(LOG, "w")
         job.update(job=name, rc=None, proc=subprocess.Popen(
-            [sys.executable, "-u", TAKEOUT_PY, *JOBS[name]], stdout=log, stderr=subprocess.STDOUT, cwd=os.path.dirname(TAKEOUT_PY)))
+            [sys.executable, "-u", TAKEOUT_PY, *JOBS[name], *ids], stdout=log, stderr=subprocess.STDOUT, cwd=os.path.dirname(TAKEOUT_PY)))
         log.close()  # the child keeps its own handle
         return True
 
@@ -296,7 +297,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/job":
             return self.reply(200, "ok", **job_state())
-        if path in ("/cache.json", "/job.log") or path.startswith("/media/") and not MEDIA_RE.match(path):
+        if path in ("/cache.json", "/job.log", "/applied.json") or path.startswith("/media/") and not MEDIA_RE.match(path):
             return self.send_error(404)  # internal files
         if m := MEDIA_RE.match(path):
             try:
@@ -354,9 +355,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             set_decision(sha1, choice)
             return self.reply(200, "guardado", choice=choice)
         if self.path == "/api/run":
+            ids = body.get("ids") or []
             if body.get("job") not in JOBS:
                 return self.reply(400, "tarea desconocida")
-            if not start(body["job"]):
+            if not isinstance(ids, list) or not all(isinstance(i, str) and i in sources() for i in ids):
+                return self.reply(400, "foto desconocida")
+            if not start(body["job"], ids):
                 return self.reply(409, f"ya hay una tarea en marcha: {job['job']}")
             return self.reply(200, "lanzada", **job_state())
         self.send_error(404)

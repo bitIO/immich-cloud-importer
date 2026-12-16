@@ -7,7 +7,9 @@ the same conventions: `../videos`, `../apple-photos`. Paths below are relative t
 ## Real data — be careful
 
 - The zips and the Immich server are real. `./takeout.py scan` is read-only (safe to run);
-  nothing here uploads, deletes or extracts to disk yet. Never modify or delete the zips.
+  `./takeout.py apply` is a dry run; only `--live` (or the dashboard's Aplicar / Subir ahora) uploads and
+  sends replaced Immich copies to Immich's trash. Never run `--live` unless the user asks. Never modify or delete the zips.
+- `dashboard/applied.json` records what was uploaded (never applied twice): never edit or delete it.
 - A scan may be running from the dashboard (`dashboard/job.log`); don't rewrite generated JSON by hand.
 
 ## Conventions

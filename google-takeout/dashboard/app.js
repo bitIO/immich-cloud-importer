@@ -62,6 +62,11 @@ const CHOICES = {
 };
 const choicesFor = (f) => (f.st === "probable" ? ["google", "immich", "both"] : f.st === "todo" || f.st === "unknown" ? ["upload", "discard"] : []);
 console.assert(choicesFor({ st: "probable" }).length === 3 && choicesFor({ st: "ok" }).length === 0);
+const UPLOADS = new Set(["google", "both", "upload"]); // what takeout.py apply sends to Immich
+const CONFIRM = {
+  apply: "Se suben a Immich todas las decisiones pendientes (Subir, Quedarme con Google, Quedarme con las dos). " +
+    "Con «Quedarme con Google» se copian álbumes, favorita, descripción y valoración, y la copia de Immich va a su papelera. ¿Seguir?",
+};
 const decisionChip = (f) => (state.decisions[f.id] ? `<span class="chip ok">${icon("check")} ${CHOICES[state.decisions[f.id]].label}</span>` : "");
 
 // similarity buckets for "probable" pairs (difference hash of Google file vs Immich thumbnail)
@@ -92,7 +97,11 @@ function pair(f) {
   </article>`;
 }
 
+const query = () => $("search").value.trim().toLowerCase(); // a search looks past the buckets and filters
+const matches = (f) => f.name.toLowerCase().includes(query());
+
 function renderNear(files) {
+  const q = query();
   const near = files.filter((f) => f.st === "probable").sort((a, b) => (a.sim ?? 101) - (b.sim ?? 101));
   const n = Object.fromEntries(Object.keys(BUCKETS).map((k) => [k, near.filter((f) => bucketOf(f.sim) === k).length]));
   const scored = near.filter((f) => f.sim != null);
@@ -106,13 +115,13 @@ function renderNear(files) {
     `<span style="width:${(n[k] / near.length) * 100}%;background:${b.c}" title="${b.label}: ${n[k]}"></span>`).join("");
   $("near-filters").innerHTML = Object.entries(BUCKETS).filter(([k]) => n[k] || k === state.near).map(([k, b]) =>
     `<button class="btn" type="button" data-near="${k}" aria-pressed="${state.near === k}">${b.label} · ${nf.format(n[k])}</button>`).join("");
-  const list = near.filter((f) => bucketOf(f.sim) === state.near);
+  const list = q ? near.filter(matches) : near.filter((f) => bucketOf(f.sim) === state.near);
   state.lists.pairs = list;
   const decided = near.filter((f) => state.decisions[f.id]).length;
   $("near-note").innerHTML += ` <strong>Decididas ${nf.format(decided)} de ${nf.format(near.length)}.</strong> Pulsa un par para compararlo en grande.`;
   $("pairs").innerHTML = list.slice(0, state.nearLimit).map(pair).join("") +
     (list.length > state.nearLimit ? `<button class="btn more" type="button" data-near-more>${icon("chevrons-down")} Ver más (${nf.format(list.length - state.nearLimit)})</button>` : "")
-    || `<p class="meta">Nada en esta categoría</p>`;
+    || `<p class="meta">${q ? "Ningún fichero con ese nombre" : "Nada en esta categoría"}</p>`;
 }
 
 // stacked bar + counts for a group of items (years, albums)
@@ -213,11 +222,16 @@ function render() {
   $("filters").innerHTML = filters.map(([k, label, n]) =>
     `<button class="btn" type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${label} · ${nf.format(n)}</button>`).join("");
 
-  const list = files.filter((f) => state.filter === "all" || (FLAGS[state.filter] ? FLAGS[state.filter].test(f) : f.st === state.filter));
+  const q = query();
+  const hits = q ? files.filter(matches).length : 0;
+  $("search-count").textContent = q ? `${nf.format(hits)} ${hits === 1 ? "coincidencia" : "coincidencias"}` : "";
+  $("search-count").classList.toggle("on", !!q);
+  const list = q ? files.filter(matches)
+    : files.filter((f) => state.filter === "all" || (FLAGS[state.filter] ? FLAGS[state.filter].test(f) : f.st === state.filter));
   state.lists.files = list;
   $("files").innerHTML = list.slice(0, state.limit).map(card).join("") +
     (list.length > state.limit ? `<button class="btn more" type="button" data-more>${icon("chevrons-down")} Ver más (${nf.format(list.length - state.limit)})</button>` : "")
-    || `<p class="meta">Nada en esta categoría</p>`;
+    || `<p class="meta">${q ? "Ningún fichero con ese nombre" : "Nada en esta categoría"}</p>`;
   window.lucide?.createIcons();
 }
 
@@ -261,13 +275,16 @@ async function poll() {
     $("job").textContent = j.log;
     if (atBottom) $("job").scrollTop = $("job").scrollHeight;
     window.lucide?.createIcons();
+    if ($("viewer").open && j.job.startsWith("apply")) // follow a "Subir ahora" from inside the viewer
+      $("viewer-job").textContent = (j.running ? "Subiendo… " : "") + j.log.trim().split("\n").slice(-2).join(" · ");
   }
   if (j.running) { polling = true; setTimeout(poll, 1500); }
   else if (polling) { polling = false; load(); } // a job just finished: it rewrote status.json
 }
 
-async function run(btn) {
-  const res = await fetch("api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job: btn.dataset.run }) });
+async function run(job, ids) {
+  if (CONFIRM[job] && !ids && !confirm(CONFIRM[job])) return;
+  const res = await fetch("api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job, ids }) });
   const out = await res.json().catch(() => ({ message: `HTTP ${res.status}` }));
   if (!out.ok) return alert(out.message);
   polling = true;
@@ -333,7 +350,9 @@ function showItem() {
   $("decide").innerHTML = choicesFor(f).map((c) =>
     `<button class="btn ${c === "immich" || c === "discard" ? "" : "go"}" type="button" data-choice="${c}" title="${CHOICES[c].title}" aria-pressed="${current === c}">
       ${icon(CHOICES[c].icon)} ${CHOICES[c].label} <kbd>${CHOICES[c].key}</kbd></button>`).join("") +
-    `<button class="btn" type="button" data-step="1">${icon("skip-forward")} Saltar <kbd>S</kbd></button>`;
+    `<button class="btn" type="button" data-step="1">${icon("skip-forward")} Saltar <kbd>S</kbd></button>` +
+    (UPLOADS.has(current) && f.st !== "ok" ? `<button class="btn go" type="button" data-upload="${f.id}" title="Aplica ya esta decisión en Immich">${icon("cloud-upload")} Subir ahora</button>` : "");
+  $("viewer-job").textContent = "";
   window.lucide?.createIcons();
 }
 
@@ -413,7 +432,8 @@ $("viewer").addEventListener("keydown", (e) => {
 });
 $("viewer").addEventListener("click", (e) => {
   if (e.target === $("viewer")) $("viewer").close(); // click on backdrop
-  const t = e.target.closest("[data-choice],[data-step]");
+  const t = e.target.closest("[data-choice],[data-step],[data-upload]");
+  if (t?.dataset.upload) run("apply", [t.dataset.upload]);
   if (t?.dataset.choice) decide(t.dataset.choice);
   if (t?.dataset.step) step(+t.dataset.step);
 });
@@ -425,7 +445,7 @@ document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-run],[data-filter],[data-more],[data-copy],[data-near],[data-near-more],[data-open]");
   if (!t) return;
   if (t.dataset.open) return openViewer(t.dataset.open, t.dataset.id);
-  if (t.dataset.run) run(t);
+  if (t.dataset.run) run(t.dataset.run);
   if (t.dataset.filter) { state.filter = t.dataset.filter; state.limit = PAGE; render(); }
   if ("more" in t.dataset) { state.limit += PAGE; render(); }
   if (t.dataset.near) { state.near = t.dataset.near; state.nearLimit = 60; render(); }
@@ -435,6 +455,28 @@ document.addEventListener("click", (e) => {
   });
 });
 $("reload").addEventListener("click", load);
-$("cli").innerHTML = cmd("./takeout.py scan") + cmd("python3 dashboard/serve.py");
+$("search").addEventListener("input", () => { state.limit = PAGE; state.nearLimit = 60; render(); });
+
+// tabs (the open one is kept in the URL hash, so a reload stays there)
+function showTab(name) {
+  if (!document.getElementById(`panel-${name}`)) name = "decide";
+  document.querySelectorAll("[data-tab]").forEach((t) => {
+    const on = t.dataset.tab === name;
+    t.setAttribute("aria-selected", on);
+    t.tabIndex = on ? 0 : -1;
+    $(`panel-${t.dataset.tab}`).hidden = !on;
+  });
+  history.replaceState(null, "", `#${name}`);
+}
+document.querySelector(".tabs").addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (t) showTab(t.dataset.tab); });
+document.querySelector(".tabs").addEventListener("keydown", (e) => { // arrow keys between tabs (ARIA tabs pattern)
+  if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  const tabs = [...document.querySelectorAll("[data-tab]")];
+  const next = tabs[(tabs.indexOf(e.target) + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+  showTab(next.dataset.tab);
+  next.focus();
+});
+showTab(location.hash.slice(1));
+$("cli").innerHTML = cmd("./takeout.py scan") + cmd("./takeout.py apply") + cmd("./takeout.py apply --live") + cmd("python3 dashboard/serve.py");
 load();
 poll();

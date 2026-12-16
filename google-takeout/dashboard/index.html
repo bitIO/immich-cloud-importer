@@ -27,53 +27,70 @@
       <div class="kpis" id="kpis"></div>
     </section>
 
-    <section aria-labelledby="near-title">
-      <div class="section-head">
-        <h2 id="near-title"><i data-lucide="git-compare"></i> Casi duplicados con Immich</h2>
-        <div class="filters" id="near-filters" role="group" aria-label="Filtrar por similitud"></div>
-      </div>
-      <p class="note" id="near-note"></p>
-      <div class="stack big" id="near-bar"></div>
-      <div class="pairs" id="pairs"></div>
-    </section>
+    <div class="search-row">
+      <input class="search" id="search" type="search" placeholder="Buscar por nombre (p. ej. IMG_3175.MOV)" aria-label="Buscar por nombre" autocomplete="off">
+      <output class="search-count" id="search-count" for="search" aria-live="polite"></output>
+    </div>
 
-    <section aria-labelledby="zips-title">
-      <h2 id="zips-title"><i data-lucide="archive"></i> Los zips</h2>
-      <p class="note" id="zips-note"></p>
-      <div class="table-wrap"><table id="zips"></table></div>
-    </section>
+    <nav class="tabs" role="tablist" aria-label="Secciones">
+      <button class="tab" type="button" role="tab" id="tab-decide" aria-controls="panel-decide" data-tab="decide"><i data-lucide="git-compare"></i> Por decidir</button>
+      <button class="tab" type="button" role="tab" id="tab-years" aria-controls="panel-years" data-tab="years"><i data-lucide="calendar"></i> Por año y álbum</button>
+      <button class="tab" type="button" role="tab" id="tab-files" aria-controls="panel-files" data-tab="files"><i data-lucide="images"></i> Fotos y vídeos</button>
+      <button class="tab" type="button" role="tab" id="tab-tools" aria-controls="panel-tools" data-tab="tools"><i data-lucide="terminal"></i> Herramientas</button>
+    </nav>
 
-    <section aria-labelledby="years-title">
-      <h2 id="years-title"><i data-lucide="calendar"></i> Por año</h2>
-      <p class="note">Año de la fecha de la foto (JSON de Google) o, si no tiene, de la carpeta «Fotos del AAAA».</p>
-      <div class="table-wrap scroll"><table id="years"></table></div>
-    </section>
-
-    <section aria-labelledby="albums-title">
-      <h2 id="albums-title"><i data-lucide="book-image"></i> Álbumes de Google</h2>
-      <p class="note">Las fotos de un álbum están también en «Fotos del AAAA» (mismos bytes): no ocupan dos veces ni se suben dos veces.</p>
-      <div class="table-wrap scroll"><table id="albums"></table></div>
-    </section>
-
-    <section aria-labelledby="files-title">
-      <div class="section-head">
-        <h2 id="files-title"><i data-lucide="images"></i> Fotos y vídeos</h2>
-        <div class="filters" id="filters" role="group" aria-label="Filtrar"></div>
-      </div>
-      <div class="videos" id="files"></div>
-    </section>
-
-    <section aria-labelledby="actions-title">
-      <h2 id="actions-title"><i data-lucide="terminal"></i> Herramientas</h2>
-      <div class="actions">
-        <div class="row" role="group" aria-label="Lanzar tareas">
-          <button class="btn" type="button" data-run="scan"><i data-lucide="scan-search"></i> Escanear zips + Immich</button>
+    <div class="panel" role="tabpanel" id="panel-decide" aria-labelledby="tab-decide">
+      <section aria-labelledby="near-title">
+        <div class="section-head">
+          <h2 id="near-title"><i data-lucide="git-compare"></i> Casi duplicados con Immich</h2>
+          <div class="filters" id="near-filters" role="group" aria-label="Filtrar por similitud"></div>
         </div>
-        <div class="job-head" id="job-head" aria-live="polite">Ninguna tarea lanzada desde la web</div>
-        <pre class="job" id="job" hidden></pre>
-        <div id="cli"></div>
-      </div>
-    </section>
+        <p class="note" id="near-note"></p>
+        <div class="stack big" id="near-bar"></div>
+        <div class="pairs" id="pairs"></div>
+      </section>
+    </div>
+    <div class="panel" role="tabpanel" id="panel-years" aria-labelledby="tab-years" hidden>
+      <section aria-labelledby="years-title">
+        <h2 id="years-title"><i data-lucide="calendar"></i> Por año</h2>
+        <p class="note">Año de la fecha de la foto (JSON de Google) o, si no tiene, de la carpeta «Fotos del AAAA».</p>
+        <div class="table-wrap scroll"><table id="years"></table></div>
+      </section>
+      <section aria-labelledby="albums-title">
+        <h2 id="albums-title"><i data-lucide="book-image"></i> Álbumes de Google</h2>
+        <p class="note">Las fotos de un álbum están también en «Fotos del AAAA» (mismos bytes): no ocupan dos veces ni se suben dos veces.</p>
+        <div class="table-wrap scroll"><table id="albums"></table></div>
+      </section>
+      <section aria-labelledby="zips-title">
+        <h2 id="zips-title"><i data-lucide="archive"></i> Los zips</h2>
+        <p class="note" id="zips-note"></p>
+        <div class="table-wrap"><table id="zips"></table></div>
+      </section>
+    </div>
+    <div class="panel" role="tabpanel" id="panel-files" aria-labelledby="tab-files" hidden>
+      <section aria-labelledby="files-title">
+        <div class="section-head">
+          <h2 id="files-title"><i data-lucide="images"></i> Fotos y vídeos</h2>
+          <div class="filters" id="filters" role="group" aria-label="Filtrar"></div>
+        </div>
+        <div class="videos" id="files"></div>
+      </section>
+    </div>
+    <div class="panel" role="tabpanel" id="panel-tools" aria-labelledby="tab-tools" hidden>
+      <section aria-labelledby="actions-title">
+        <h2 id="actions-title"><i data-lucide="terminal"></i> Herramientas</h2>
+        <div class="actions">
+          <div class="row" role="group" aria-label="Lanzar tareas">
+            <button class="btn" type="button" data-run="scan"><i data-lucide="scan-search"></i> Escanear zips + Immich</button>
+            <button class="btn" type="button" data-run="apply-dry"><i data-lucide="list-checks"></i> Simular decisiones</button>
+            <button class="btn go" type="button" data-run="apply"><i data-lucide="cloud-upload"></i> Aplicar decisiones (sube a Immich)</button>
+          </div>
+          <div class="job-head" id="job-head" aria-live="polite">Ninguna tarea lanzada desde la web</div>
+          <pre class="job" id="job" hidden></pre>
+          <div id="cli"></div>
+        </div>
+      </section>
+    </div>
   </main>
 
   <p class="error" id="error" hidden></p>
@@ -89,6 +106,7 @@
     </header>
     <div class="sides" id="sides"></div>
     <div class="decide" id="decide" role="group" aria-label="Decisión"></div>
+    <p class="meta" id="viewer-job" aria-live="polite"></p>
     <p class="meta keys">← → moverse · 1 / 2 / 3 decidir (otra vez para deshacer) · S saltar · Esc cerrar</p>
   </dialog>
 </body>

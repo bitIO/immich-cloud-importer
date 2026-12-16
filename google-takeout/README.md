@@ -47,7 +47,7 @@ has. A sample of 150 "probable" pairs (2026-12-16) showed that Google files keep
 EXIF: only 3 lacked the GPS. What lives only in Immich is what could be lost: named
 people (51% of the pairs), descriptions (12%), and rarely albums or favorites.
 
-Planned upload for **"Quedarme con Google"** (not built yet; dry run first):
+Upload for **"Quedarme con Google"** (`./takeout.py apply`, see below):
 
 1. Upload the Google file.
 2. `PUT /assets/copy` old → new: albums, favorite, stack, shared links, sidecar (what
@@ -55,10 +55,28 @@ Planned upload for **"Quedarme con Google"** (not built yet; dry run first):
 3. `PUT /assets/{new}`: description and rating from the old asset; date and GPS only
    if the Google file lacks them. Tags re-added to the new asset.
 4. Faces are not copied: Immich re-detects them and matches them to the named people.
-   After the face jobs run, compare the named people old vs new and report any missing.
+   The old asset's named people are recorded in `dashboard/applied.json`; comparing
+   them with the new asset after the face jobs is not built yet.
 5. The old asset goes to Immich's **trash** (recoverable), never deleted outright.
 
 "Quedarme con las dos" uploads the Google file and leaves the Immich one untouched.
+
+### Applying the decisions
+
+```bash
+./takeout.py apply                 # dry run: what each pending decision would do
+./takeout.py apply --live          # upload every pending "Subir" / "Quedarme con Google" / "con las dos"
+./takeout.py apply --live <sha1>   # only these items
+```
+
+The dashboard runs the same thing: **Simular decisiones** and **Aplicar decisiones** in
+Herramientas, and **Subir ahora** in the viewer for an item already decided. Uploads go
+straight to the Immich API (`POST /assets`, streamed from the zip, date from the JSON
+sidecar when there is one); a Live Photo goes up with its video, linked. Each applied
+item is recorded in `dashboard/applied.json` (never applied twice) and marked as on
+Immich in `status.json`, so no rescan is needed; a later scan finds it by checksum anyway.
+Not done yet: recreating Google albums, and writing sidecar GPS/description into files
+that lack them.
 
 ## Upload: which tool
 
@@ -67,7 +85,8 @@ That CLI does not understand Takeout: Google strips the metadata out of the medi
 files and writes it to `.json` sidecars (date taken, GPS, description, albums,
 favorites, archived/trashed). Uploading the raw files would give wrong dates.
 
-So this section is planned around [`immich-go`](https://github.com/simulot/immich-go),
+The per-item decisions are applied with our own API uploader (above), which reads the
+JSON date. For a bulk upload of the remaining files we could still use [`immich-go`](https://github.com/simulot/immich-go),
 which reads Takeout zips natively (`upload from-google-photos`): it matches each
 media file with its JSON sidecar, restores dates/GPS/description, rebuilds albums,
 and skips duplicates already on the server. It is a new tool in the stack; the

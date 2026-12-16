@@ -16,3 +16,4 @@ dashboard/thumbs/
 dashboard/*.tmp
 dashboard/media/
 dashboard/decisions.json
+dashboard/applied.json
