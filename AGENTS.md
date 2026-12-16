@@ -8,6 +8,7 @@ the details; read it before touching that section.
 | `apple-photos/` | [`apple-photos/AGENTS.md`](apple-photos/AGENTS.md) |
 | `videos/` | [`videos/AGENTS.md`](videos/AGENTS.md) |
 | `google-takeout/` | [`google-takeout/AGENTS.md`](google-takeout/AGENTS.md) |
+| `fixer/` | [`fixer/AGENTS.md`](fixer/AGENTS.md) |
 
 ## Rules for the whole repo
 

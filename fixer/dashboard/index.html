@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fixer · ubicaciones en Immich</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1><i data-lucide="map-pinned"></i> Fixer · fotos sin ubicación</h1>
+      <p class="meta" id="meta">Cargando status.json…</p>
+    </div>
+    <button class="btn" id="reload" type="button"><i data-lucide="refresh-cw"></i> Recargar</button>
+  </header>
+
+  <main>
+    <p class="warn-box" id="empty" hidden>No hay datos todavía: ejecuta <code>./fixer.py scan</code> o «Escanear Immich» en Herramientas.</p>
+    <section class="kpis" id="kpis" aria-label="Resumen"></section>
+
+    <nav class="tabs" role="tablist" aria-label="Secciones">
+      <button class="tab" type="button" role="tab" id="tab-locate" aria-controls="panel-locate" data-tab="locate"><i data-lucide="map-pin"></i> Ubicar</button>
+      <button class="tab" type="button" role="tab" id="tab-summary" aria-controls="panel-summary" data-tab="summary"><i data-lucide="chart-column"></i> Resumen</button>
+      <button class="tab" type="button" role="tab" id="tab-applied" aria-controls="panel-applied" data-tab="applied"><i data-lucide="circle-check"></i> Aplicadas</button>
+      <button class="tab" type="button" role="tab" id="tab-tools" aria-controls="panel-tools" data-tab="tools"><i data-lucide="terminal"></i> Herramientas</button>
+    </nav>
+
+    <section class="panel" id="panel-locate" role="tabpanel" aria-labelledby="tab-locate">
+      <div class="locate">
+        <div class="list-col">
+          <div class="toolbar">
+            <input class="search" id="search" type="search" placeholder="Buscar por nombre o cámara" aria-label="Buscar por nombre o cámara" autocomplete="off">
+            <div class="seg" role="group" aria-label="Agrupar por" id="groupby">
+              <span class="seg-label">Agrupar</span>
+              <button class="chip" type="button" data-group="session">Sesión</button>
+              <button class="chip" type="button" data-group="day">Día</button>
+              <button class="chip" type="button" data-group="month">Mes</button>
+              <button class="chip" type="button" data-group="album">Álbum</button>
+              <button class="chip" type="button" data-group="camera">Cámara</button>
+              <button class="chip" type="button" data-group="conf">Propuesta</button>
+            </div>
+            <div class="seg" role="group" aria-label="Filtrar por propuesta" id="conf"></div>
+          </div>
+
+          <div class="selbar" id="selbar" aria-live="polite">
+            <strong id="sel-count">0 seleccionadas</strong>
+            <button class="btn go" type="button" id="sel-accept"><i data-lucide="sparkles"></i> Aceptar sus propuestas</button>
+            <button class="btn" type="button" id="sel-pin" disabled><i data-lucide="map-pin"></i> Poner en el pin</button>
+            <button class="btn" type="button" id="sel-similar"><i data-lucide="scan-eye"></i> Buscar parecidas</button>
+            <button class="btn ghost" type="button" id="sel-clear" aria-label="Quitar selección"><i data-lucide="x"></i></button>
+          </div>
+          <p class="hint" id="hint">Clic para seleccionar · <kbd>⇧</kbd>+clic para un rango · arrastra para seleccionar varias (<kbd>⌥</kbd> para quitar) · doble clic para verla · <kbd>Esc</kbd> limpia</p>
+
+          <div class="groups" id="groups"><div class="marquee" id="marquee" hidden></div></div>
+          <button class="btn more" type="button" id="more" hidden><i data-lucide="chevrons-down"></i> Ver más grupos</button>
+        </div>
+
+        <aside class="map-col" aria-label="Mapa">
+          <form class="where" id="where-form" role="search">
+            <i data-lucide="search"></i>
+            <input id="where" type="text" placeholder="Pega coordenadas o un enlace de Maps, o busca un lugar" aria-label="Coordenadas o lugar" autocomplete="off">
+            <ul class="where-results" id="where-results" hidden></ul>
+          </form>
+          <div id="map" role="application" aria-label="Mapa: clic para poner el pin"></div>
+          <div class="pinbar" id="pinbar">
+            <span class="pin-coords"><i data-lucide="map-pin"></i> <output id="pin-coords">Sin pin: haz clic en el mapa</output></span>
+            <button class="btn" type="button" id="pin-copy" disabled aria-label="Copiar coordenadas"><i data-lucide="copy"></i></button>
+            <button class="btn go" type="button" id="pin-apply" disabled><i data-lucide="map-pin-check"></i> Aplicar a 0</button>
+          </div>
+          <div class="legend" id="legend"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-summary" role="tabpanel" aria-labelledby="tab-summary" hidden>
+      <div class="two-col">
+        <div><h2><i data-lucide="calendar"></i> Por año</h2><div class="table-wrap" id="by-year"></div></div>
+        <div><h2><i data-lucide="camera"></i> Por cámara</h2><div class="table-wrap" id="by-camera"></div></div>
+      </div>
+      <p class="meta">Cómo se propone: <b>duplicado</b> con GPS en Immich · <b>entre dos</b> fotos con GPS cercanas en el tiempo y entre sí (punto medio) ·
+        <b>foto cercana</b> con GPS de cualquier cámara · <b>álbum</b> con todas sus ubicaciones a menos de 5 km. Confianza: alta ≤ 10 min, media ≤ 1 h,
+        baja ≤ 6 h, remota ≤ 3 días. La hora es la local de cada cámara: si el reloj de una cámara iba mal, las propuestas también.</p>
+    </section>
+
+    <section class="panel" id="panel-applied" role="tabpanel" aria-labelledby="tab-applied" hidden>
+      <h2><i data-lucide="circle-check"></i> Ubicaciones aplicadas</h2>
+      <div id="applied"></div>
+    </section>
+
+    <section class="panel" id="panel-tools" role="tabpanel" aria-labelledby="tab-tools" hidden>
+      <h2><i data-lucide="terminal"></i> Herramientas</h2>
+      <p class="meta">El escaneo solo lee Immich (unos 20 s). Las fotos ya ubicadas desaparecen de la lista al volver a escanear.</p>
+      <p><button class="btn" type="button" id="run-scan"><i data-lucide="scan-search"></i> Escanear Immich</button></p>
+      <pre class="log" id="log" aria-live="polite"></pre>
+    </section>
+  </main>
+
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <svg id="confirm-anim" class="anim" viewBox="0 0 320 120" aria-hidden="true">
+        <g class="mapbg">
+          <rect x="0" y="0" width="320" height="120" rx="12"/>
+          <path class="road" d="M0 84 C 80 70, 140 100, 320 60"/>
+          <path class="road thin" d="M120 0 C 130 40, 170 70, 190 120"/>
+          <path class="grid" d="M0 30H320M0 60H320M0 90H320M64 0V120M128 0V120M192 0V120M256 0V120"/>
+        </g>
+        <g class="photos">
+          <rect class="ph p1" x="14" y="38" width="34" height="28" rx="4"/>
+          <rect class="ph p2" x="22" y="46" width="34" height="28" rx="4"/>
+          <rect class="ph p3" x="30" y="54" width="34" height="28" rx="4"/>
+        </g>
+        <g class="pins">
+          <circle class="ripple" cx="230" cy="72" r="6"/>
+          <path class="pin main" d="M230 72c-10-12-14-18-14-25a14 14 0 0 1 28 0c0 7-4 13-14 25z"/>
+          <circle class="pin-dot" cx="230" cy="47" r="5"/>
+          <path class="pin extra e1" d="M182 40c-6-7-8-11-8-15a8 8 0 0 1 16 0c0 4-2 8-8 15z"/>
+          <path class="pin extra e2" d="M282 98c-6-7-8-11-8-15a8 8 0 0 1 16 0c0 4-2 8-8 15z"/>
+        </g>
+      </svg>
+      <h2 id="confirm-title"></h2>
+      <ul class="steps" id="confirm-steps"></ul>
+      <div class="actions">
+        <button class="btn" value="cancel">Cancelar</button>
+        <button class="btn go" value="ok" id="confirm-ok">Aplicar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="viewer" aria-labelledby="viewer-title">
+    <div class="viewer-body">
+      <img id="viewer-img" alt="">
+      <div class="viewer-side">
+        <header><h2 id="viewer-title"></h2><form method="dialog"><button class="btn ghost" aria-label="Cerrar"><i data-lucide="x"></i></button></form></header>
+        <dl id="viewer-meta"></dl>
+        <div class="viewer-actions" id="viewer-actions"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -1,7 +1,7 @@
 # Immich cloud importer
 
 Personal tooling to migrate my media into a self-hosted [Immich](https://immich.app/)
-server, in three independent sections. Each one is run from its own folder, with
+server, in independent sections. Each one is run from its own folder, with
 its own `.envrc` (direnv) and its own gitignored local data.
 
 | Section | What | Status |
@@ -9,6 +9,7 @@ its own `.envrc` (direnv) and its own gitignored local data.
 | [`apple-photos/`](apple-photos/README.md) | Apple Photos (iCloud) library → Immich: `osxphotos` export + Immich CLI upload, year-by-year, sync check, dates fixer, albums, web dashboard | done |
 | [`videos/`](videos/README.md) | Hockey videos from an external disk → Immich: inventory, duplicates, reviewed upload, web dashboard | done |
 | [`google-takeout/`](google-takeout/README.md) | Google Photos photos and videos → Immich, from a Google Takeout export | inventory, dashboard and upload of reviewed items; albums pending |
+| [`fixer/`](fixer/README.md) | Fixes on what is already on Immich: photos without a location (proposals from nearby, duplicate or similar photos, map, bulk apply) | locations |
 
 Order: Apple Photos first, videos second, Google Takeout last (it is the one
 most likely to overlap with what is already on Immich).

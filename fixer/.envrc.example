@@ -1,0 +1,6 @@
+# Copy to `fixer/.envrc` (gitignored). Load with: direnv allow
+# Immich url/key: ~/.config/immich/auth.yml (same as the other sections, written by `immich login`)
+
+printf '\033[36m\033[1mFixer: arreglos de metadatos en Immich\033[0m\n'
+printf '  \033[32m./fixer.py scan\033[0m                fotos sin GPS + propuestas (dashboard/status.json)\n'
+printf '  \033[32mpython3 dashboard/serve.py\033[0m     dashboard on http://localhost:8003\n\n'
