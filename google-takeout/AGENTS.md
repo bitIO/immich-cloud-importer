@@ -1,0 +1,28 @@
+# AGENTS.md
+
+Python (stdlib) + static dashboard to bring a Google Photos Takeout (`$TAKEOUT_DIR/*.zip`)
+into Immich. Repo-wide rules: `../AGENTS.md`. User docs: `README.md`. Sibling sections with
+the same conventions: `../videos`, `../apple-photos`. Paths below are relative to `google-takeout/`.
+
+## Real data — be careful
+
+- The zips and the Immich server are real. `./takeout.py scan` is read-only (safe to run);
+  nothing here uploads, deletes or extracts to disk yet. Never modify or delete the zips.
+- A scan may be running from the dashboard (`dashboard/job.log`); don't rewrite generated JSON by hand.
+
+## Conventions
+
+- Progress to stderr. JSON written atomically (tmp + `os.replace`).
+- `fileStatus()` in `dashboard/app.js` mirrors `immich` / `trashed` set by `check_immich()` in `takeout.py`.
+- Thumbnails: `serve.py` extracts the member to a temp dir and runs `sips`/`ffmpeg`; only sha1s listed in status.json.
+- Spanish UI text; code/comments in English. `ls`/`cat` may be aliased: use `/bin/ls`, `/bin/cat`.
+
+## Checks
+
+```bash
+python3 -c 'import runpy; runpy.run_path("takeout.py")'           # asserts
+python3 -c 'import runpy; runpy.run_path("dashboard/serve.py")'   # asserts
+node --check dashboard/app.js                                     # console.assert at load
+```
+
+Conventional commits, single subject line.

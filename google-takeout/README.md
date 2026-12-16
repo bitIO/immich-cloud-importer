@@ -1,11 +1,36 @@
-# Google Photos → Immich (planned)
+# Google Photos → Immich
 
-Section 3 of the repo ([`../README.md`](../README.md)). **Status: planned, docs
-only. There are no scripts yet.** This is the last phase: bring the photos and
+Section 3 of the repo ([`../README.md`](../README.md)). **Status: inventory + dashboard
+done (read-only); upload not yet.** This is the last phase: bring the photos and
 videos stored in Google Photos into Immich from a
 [Google Takeout](https://takeout.google.com/) export.
 
-## Plan: which tool
+## Inventory and dashboard (done)
+
+```bash
+./takeout.py scan             # reads every zip in $TAKEOUT_DIR, no extraction -> dashboard/status.json
+python3 dashboard/serve.py    # http://localhost:8002
+```
+
+`scan` is read-only (zips and Immich). It hashes every file inside the zips (SHA-1, the
+checksum Immich uses): ~250 GB takes about 5 minutes on the T9; hashes are cached in
+`dashboard/cache.json`, so re-runs are quick. Then it asks Immich which checksums it
+already has, and for the rest looks for another copy by name + date (e.g. the Apple
+Photos original). If Immich is unreachable it still writes the inventory and says so.
+
+The dashboard shows: files vs distinct photos (album copies), in Immich / probable /
+to upload per year and per Google album, items without a Google JSON, archived,
+favorites, Live Photos, JSON files without their photo (a missing part), and a grid
+with thumbnails made on demand from the zips.
+
+How a Takeout is split: one export = several zips (`takeout-<time>-<n>-<part>.zip`).
+They are **not incremental**: each file is in exactly one zip, every folder is spread
+across all of them, and a photo's JSON sidecar can be in a different zip. All parts
+are read together. A photo in an album is stored twice (year folder + album folder),
+same bytes. Sidecars are `<name>.supplemental-metadata.json`, truncated by Google on
+long names; `<name>(1).jpg` pairs with `<name>.jpg.supplemental-metadata(1).json`.
+
+## Upload: which tool
 
 `apple-photos/` and `videos/` upload with the official Immich CLI (`immich upload`).
 That CLI does not understand Takeout: Google strips the metadata out of the media
@@ -51,14 +76,13 @@ but they should not live in this repo.
 
 Same rule as the other sections: nothing uploads unless `--live`.
 
-1. **Inventory** — count what is in the Takeout (photos, videos, sidecars, albums).
+1. **Inventory** — `./takeout.py scan` + dashboard (done).
 2. **Dry run** — `immich-go ... --dry-run` against the server: report what would be
    uploaded, what is a duplicate, what has no sidecar, what fails.
 3. **Review** — read the report; decide the open questions below.
 4. **Live upload** — same command without `--dry-run`, tagged so the batch can be
    found (and undone) in Immich.
 5. **Verify** — compare counts Takeout vs Immich, spot-check dates and albums.
-6. **Dashboard** (optional) — a status page like the other two sections.
 
 ## Duplicates with what is already on Immich
 
@@ -75,13 +99,13 @@ Most Google Photos content probably overlaps with what `apple-photos/` and
 
 ## Open questions / TODO
 
-- [ ] Install and pin an `immich-go` version; confirm flags with `--help`.
-- [ ] Original quality or "Storage saver" in Google Photos? Decides how much overlaps with Apple Photos.
-- [ ] Policy for near-duplicates already on Immich: keep Apple copy, keep Google copy, keep both and review?
-- [ ] Albums: recreate Google albums on Immich as they are, or only those not already present from `apple-photos/sync-albums.sh`?
-- [ ] People/face tags and shared/partner photos: import, tag, or skip?
-- [ ] Archived and trashed items: skip by default?
-- [ ] Photos without a sidecar (or with a placeholder date): how to report and fix (cf. `apple-photos/fix-dates.sh`).
+- [x] `immich-go` installed (confirm flags with `--help` before using it).
+- [x] Original quality or "Storage saver"? Answered by the scan (2026-12-16): 39,006 of 50,614 are byte-identical to Immich, so mostly originals.
+- [ ] Policy for near-duplicates already on Immich (7,896 "probable"): review in the dashboard (pairs + similarity %). First look: ≥95% are the same photo; <80% are mostly different photos (Google MIX collages, same-second shots) and should be uploaded.
+- [x] Albums: recreate only the Google albums not already on Immich.
+- [x] People/face tags and shared/partner photos: skip.
+- [x] Archived and trashed items: the Takeout has none (0 archived, 0 in Google's trash).
+- [ ] Photos without a sidecar: only 25 (filter "Sin JSON de Google" in the dashboard); Live Photo videos inherit their photo's JSON. Decide after looking at them.
 - [ ] Live Photos / motion photos (`.MP`, `.MP4` next to the JPG): confirm they are paired correctly.
-- [ ] Takeout size and where to store it; delete the zips after verifying?
-- [ ] Wrapper script and dashboard, or just documented immich-go commands?
+- [ ] Delete the zips (~245 GB on the T9) after verifying?
+- [ ] Upload only the dashboard's "to upload" set (our own uploader) or the whole Takeout with immich-go?

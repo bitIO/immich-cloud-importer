@@ -7,7 +7,7 @@ the details; read it before touching that section.
 |---------|-------|
 | `apple-photos/` | [`apple-photos/AGENTS.md`](apple-photos/AGENTS.md) |
 | `videos/` | [`videos/AGENTS.md`](videos/AGENTS.md) |
-| `google-takeout/` | [`google-takeout/README.md`](google-takeout/README.md) (planned, no code yet) |
+| `google-takeout/` | [`google-takeout/AGENTS.md`](google-takeout/AGENTS.md) |
 
 ## Rules for the whole repo
 

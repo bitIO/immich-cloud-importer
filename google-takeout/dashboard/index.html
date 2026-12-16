@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Google Fotos (Takeout) → Immich</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1><i data-lucide="package-open"></i> Google Fotos (Takeout) → Immich</h1>
+      <p class="meta" id="meta">Cargando status.json…</p>
+    </div>
+    <button class="btn" id="reload" type="button"><i data-lucide="refresh-cw"></i> Recargar</button>
+  </header>
+
+  <main>
+    <p class="warn-box" id="immich-warn" hidden></p>
+
+    <section class="hero">
+      <div class="ring" id="ring" role="img" aria-label="Progreso">
+        <div class="ring-inner"><strong id="ring-pct">0%</strong><span>ya en Immich</span></div>
+      </div>
+      <div class="kpis" id="kpis"></div>
+    </section>
+
+    <section aria-labelledby="near-title">
+      <div class="section-head">
+        <h2 id="near-title"><i data-lucide="git-compare"></i> Casi duplicados con Immich</h2>
+        <div class="filters" id="near-filters" role="group" aria-label="Filtrar por similitud"></div>
+      </div>
+      <p class="note" id="near-note"></p>
+      <div class="stack big" id="near-bar"></div>
+      <div class="pairs" id="pairs"></div>
+    </section>
+
+    <section aria-labelledby="zips-title">
+      <h2 id="zips-title"><i data-lucide="archive"></i> Los zips</h2>
+      <p class="note" id="zips-note"></p>
+      <div class="table-wrap"><table id="zips"></table></div>
+    </section>
+
+    <section aria-labelledby="years-title">
+      <h2 id="years-title"><i data-lucide="calendar"></i> Por año</h2>
+      <p class="note">Año de la fecha de la foto (JSON de Google) o, si no tiene, de la carpeta «Fotos del AAAA».</p>
+      <div class="table-wrap scroll"><table id="years"></table></div>
+    </section>
+
+    <section aria-labelledby="albums-title">
+      <h2 id="albums-title"><i data-lucide="book-image"></i> Álbumes de Google</h2>
+      <p class="note">Las fotos de un álbum están también en «Fotos del AAAA» (mismos bytes): no ocupan dos veces ni se suben dos veces.</p>
+      <div class="table-wrap scroll"><table id="albums"></table></div>
+    </section>
+
+    <section aria-labelledby="files-title">
+      <div class="section-head">
+        <h2 id="files-title"><i data-lucide="images"></i> Fotos y vídeos</h2>
+        <div class="filters" id="filters" role="group" aria-label="Filtrar"></div>
+      </div>
+      <div class="videos" id="files"></div>
+    </section>
+
+    <section aria-labelledby="actions-title">
+      <h2 id="actions-title"><i data-lucide="terminal"></i> Herramientas</h2>
+      <div class="actions">
+        <div class="row" role="group" aria-label="Lanzar tareas">
+          <button class="btn" type="button" data-run="scan"><i data-lucide="scan-search"></i> Escanear zips + Immich</button>
+        </div>
+        <div class="job-head" id="job-head" aria-live="polite">Ninguna tarea lanzada desde la web</div>
+        <pre class="job" id="job" hidden></pre>
+        <div id="cli"></div>
+      </div>
+    </section>
+  </main>
+
+  <p class="error" id="error" hidden></p>
+</body>
+</html>
