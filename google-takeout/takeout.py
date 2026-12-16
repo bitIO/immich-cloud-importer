@@ -370,13 +370,19 @@ def compare_probables(items, zips, cache):
         if ck in cache:
             return it, cache[ck]
         with tempfile.TemporaryDirectory() as tmp:  # extracted files are untrusted: own empty dir, fixed names
-            raw, thumb = os.path.join(tmp, "g" + os.path.splitext(it["src"][1])[1][:8]), os.path.join(tmp, "i.webp")
+            raw, thumb = os.path.join(tmp, "g" + os.path.splitext(it["src"][1])[1][:8]), os.path.join(tmp, "i.img")
             try:
                 with zipfile.ZipFile(zips[it["src"][0]]) as zf, zf.open(it["src"][1]) as f, open(raw, "wb") as o:
                     shutil.copyfileobj(f, o)
-                req = urllib.request.Request(f"{url}/assets/{it['asset_id']}/thumbnail?size=thumbnail", headers={"x-api-key": key})
-                with urllib.request.urlopen(req, timeout=60) as r, open(thumb, "wb") as o:
-                    shutil.copyfileobj(r, o)
+                for kind in ("thumbnail?size=thumbnail", "original"):  # a few assets never got thumbnails on Immich
+                    req = urllib.request.Request(f"{url}/assets/{it['asset_id']}/{kind}", headers={"x-api-key": key})
+                    try:
+                        with urllib.request.urlopen(req, timeout=120) as r, open(thumb, "wb") as o:
+                            shutil.copyfileobj(r, o)
+                        break
+                    except urllib.error.HTTPError as e:
+                        if e.code != 404 or kind == "original":
+                            raise
                 return it, similarity(gray_grid(raw, tmp), gray_grid(thumb, tmp))
             except (OSError, subprocess.SubprocessError, ValueError, IndexError):
                 return it, None

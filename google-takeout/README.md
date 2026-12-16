@@ -115,6 +115,7 @@ Most Google Photos content probably overlaps with what `apple-photos/` and
 - [x] People/face tags and shared/partner photos: skip.
 - [x] Archived and trashed items: the Takeout has none (0 archived, 0 in Google's trash).
 - [ ] Broken videos on Immich (2026-12-16): 8 iPhone MOVs of 990–994 bytes. 7 have a good copy here (IMG_2497, IMG_3175, IMG_4216–4220: pick "Google" in the viewer); IMG_2436.MOV (2024-09-20) is not in the Takeout.
+- [ ] Corrupt photos on Immich (2026-12-16): 13 images Immich could not make thumbnails for (truncated JPEGs, grey bottom). The viewer falls back to the original. With a fuller copy here ("probable"): 2013-05-03 18.55.05, 19.14.12, 19.24.26, 20130503_185554/185559, 2013-05-27 20.13.02, 2013-06-20 11.39.26, IMG_0362. Only a byte-identical (also broken) copy or none: IMG_9143, IMG_9032, P1020249, P1000251, IMG_6574_edited.jpeg. The similarity % does not see truncation.
 - [ ] Photos without a sidecar: only 25 (filter "Sin JSON de Google" in the dashboard); Live Photo videos inherit their photo's JSON. Decide after looking at them.
 - [ ] Live Photos / motion photos (`.MP`, `.MP4` next to the JPG): confirm they are paired correctly.
 - [ ] Delete the zips (~245 GB on the T9) after verifying?

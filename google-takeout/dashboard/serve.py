@@ -167,18 +167,37 @@ def set_decision(sha1, choice):
         os.replace(DECISIONS + ".tmp", DECISIONS)  # atomic: takeout.py never reads a half-written file
 
 
+def immich_original_image(asset_id):
+    """Immich's original photo as a browser-viewable file, for assets whose thumbnails Immich never generated."""
+    dst = os.path.join(MEDIA, f"immich-{asset_id}.jpg")
+    with file_lock(dst):
+        if not os.path.exists(dst):
+            os.makedirs(MEDIA, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=MEDIA, prefix=".tmp-") as tmp:
+                raw, out = os.path.join(tmp, "in.img"), os.path.join(tmp, "out.jpg")
+                with immich(f"/assets/{asset_id}/original") as r, open(raw, "wb") as o:
+                    shutil.copyfileobj(r, o, 1 << 20)
+                subprocess.run(["sips", "-s", "format", "jpeg", raw, "--out", out], capture_output=True, timeout=120, check=True)
+                os.replace(out, dst)
+    return dst
+
+
 def immich_thumb(asset_id):
     sources()
     if asset_id not in _src["assets"]:
         return None
     dst = os.path.join(THUMBS, "immich-" + asset_id + ".webp")
     if not os.path.exists(dst):
-        conf = dict(l.split(":", 1) for l in open(AUTH) if ":" in l)
-        req = urllib.request.Request(f"{conf['url'].strip().rstrip('/')}/assets/{asset_id}/thumbnail?size=thumbnail",
-                                     headers={"x-api-key": conf["key"].strip()})
         os.makedirs(THUMBS, exist_ok=True)
-        with urllib.request.urlopen(req, timeout=60) as r, open(dst + ".tmp", "wb") as o:
-            shutil.copyfileobj(r, o)
+        try:
+            with immich(f"/assets/{asset_id}/thumbnail?size=thumbnail") as r, open(dst + ".tmp", "wb") as o:
+                shutil.copyfileobj(r, o)
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            # no thumbnail on Immich (job never ran for it): make one from the original (JPEG data, .webp name is fine for browsers)
+            subprocess.run(["sips", "-Z", "360", "-s", "format", "jpeg", immich_original_image(asset_id), "--out", dst + ".tmp"],
+                           capture_output=True, timeout=120, check=True)
         os.replace(dst + ".tmp", dst)
     return dst
 
@@ -259,7 +278,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if m := ITHUMB.match(path):
             try:
                 dst = immich_thumb(m[1])
-            except (OSError, KeyError):
+            except (OSError, KeyError, subprocess.SubprocessError):
                 dst = None
             if not dst:
                 return self.send_error(404)
@@ -327,7 +346,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             r = immich(f"/assets/{asset_id}/thumbnail?size=preview", {"Range": self.headers["Range"]} if self.headers.get("Range") else None)
         except urllib.error.HTTPError as e:
-            return self.send_error(e.code)
+            return self.send_file(immich_original_image(asset_id)) if e.code == 404 else self.send_error(e.code)
         with r:
             self.send_response(r.status)
             for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
