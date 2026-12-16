@@ -85,4 +85,3 @@ Most Google Photos content probably overlaps with what `apple-photos/` and
 - [ ] Live Photos / motion photos (`.MP`, `.MP4` next to the JPG): confirm they are paired correctly.
 - [ ] Takeout size and where to store it; delete the zips after verifying?
 - [ ] Wrapper script and dashboard, or just documented immich-go commands?
-- [ ] Rename the repo directory (still `import-icloud-photos`) and the GitHub remote if needed.
