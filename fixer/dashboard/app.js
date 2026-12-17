@@ -169,6 +169,7 @@ function card(i) {
     <img src="thumb/${i.id}" alt="" loading="lazy" decoding="async" draggable="false">
     <span class="dot c-${confOf(i)}"></span>${i.type === "VIDEO" ? `<i data-lucide="video" class="kind"></i>` : ""}
     <span class="check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span>
+    <button class="zoom" type="button" data-zoom="${i.id}" tabindex="-1" aria-label="Ver en grande" title="Ver en grande (o doble clic / Enter)"><i data-lucide="maximize-2"></i></button>
   </div>`;
 }
 function renderGroups() {
@@ -234,6 +235,8 @@ $("#groups").addEventListener("change", (e) => {
   if (n != null) setSel(state.groups[+n].items.map((i) => i.id), e.target.checked);
 });
 $("#groups").addEventListener("click", (e) => {
+  const z = e.target.closest("[data-zoom]");
+  if (z) return openViewer(z.dataset.zoom);
   const nb = e.target.closest("[data-near]");
   if (nb) return openNear(state.groups[+nb.dataset.near]);
   const b = e.target.closest("[data-gaccept]");
@@ -339,6 +342,7 @@ function initMap() {
       setPin({ lat, lon }, { src: b.dataset.src || "pin", label: b.dataset.label, ask: true });
       map.closePopup();
     }));
+    e.popup.getElement().querySelectorAll("[data-zoom]").forEach((b) => b.addEventListener("click", () => openViewer(b.dataset.zoom)));
   });
 }
 // Proposal markers for the selection, merged by place (~10 m)
@@ -367,8 +371,10 @@ function drawSelection() {
   }
   for (const a of state.similar) {
     const m = L.marker([a.lat, a.lon], { icon: L.divIcon({ className: "", html: `<span class="mk-photo"><img src="thumb/${a.id}" alt=""></span>`, iconSize: [40, 40], iconAnchor: [20, 20] }) });
-    m.bindPopup(`<div class="pop"><img class="pop-big" src="thumb/${a.id}" alt=""><b>${esc(a.name)}</b><br><small>${fmtDate(a.t)} · ${esc(a.place || fmtPt(a))}</small><br>
-      <button class="btn small" type="button" data-use="${a.lat},${a.lon}" data-src="${state.simLabel[0]}" data-label="${esc(a.name)} · ${fmtDate(a.t)} ${fmtTime(a.t)}${a.place ? ` · ${esc(a.place)}` : ""}">Usar esta ubicación</button></div>`);
+    keep(a, state.simLabel[0]);
+    m.bindPopup(`<div class="pop"><img class="pop-big" src="thumb/${a.id}" alt=""><b>${esc(a.name)}</b><br><small>${fmtDate(a.t)} · ${esc(a.place || fmtPt(a))}</small>
+      <div class="btn-row"><button class="btn small" type="button" data-use="${a.lat},${a.lon}" data-src="${state.simLabel[0]}" data-label="${esc(gpsLabel(a))}">Usar esta ubicación</button>
+      <button class="btn small" type="button" data-zoom="${a.id}">Ver en grande</button></div></div>`);
     simLayer.addLayer(m);
     pts.push([a.lat, a.lon]);
   }
@@ -461,14 +467,18 @@ function openNear(group) {
     ? `Muestro las ${NEAR_SHOW} más próximas en el tiempo. «Ver en el mapa» las pone todas (hasta 300).`
     : "Hechas a menos de 6 h de alguna foto del grupo, de cualquier cámara; las más próximas primero.";
   $("#near-grid").innerHTML = shown.map(({ g, gap }, n) => {
-    const a = gpsItem(g);
-    return `<button class="near-card" type="button" style="--i:${Math.min(n, 24)}" data-use="${a.lat},${a.lon}" data-label="${esc(a.name)} · ${fmtDate(a.t)} ${fmtTime(a.t)}${a.place ? ` · ${esc(a.place)}` : ""}" title="${esc(a.name)}: usar su ubicación">
-      <img src="thumb/${a.id}" alt="" loading="lazy"><span><b>${fmtTime(a.t)}</b> · ${fmtGap(gap)}</span><small>${esc(a.place || fmtPt(a))}</small></button>`;
+    const a = keep(gpsItem(g), "cercana");
+    return `<div class="near-card" style="--i:${Math.min(n, 24)}"><button class="near-use" type="button" data-use="${a.lat},${a.lon}" data-label="${esc(gpsLabel(a))}" title="${esc(a.name)}: usar su ubicación">
+      <img src="thumb/${a.id}" alt="" loading="lazy"><span><b>${fmtTime(a.t)}</b> · ${fmtGap(gap)}</span><small>${esc(a.place || fmtPt(a))}</small></button>
+      <button class="zoom" type="button" data-zoom="${a.id}" aria-label="Ver ${esc(a.name)} en grande" title="Ver en grande"><i data-lucide="maximize-2"></i></button></div>`;
   }).join("");
   dlg.near = near;
+  icons();
   dlg.showModal();
 }
 $("#near-grid").addEventListener("click", (e) => {
+  const z = e.target.closest("[data-zoom]");
+  if (z) return openViewer(z.dataset.zoom);
   const b = e.target.closest("[data-use]");
   if (!b) return;
   const [lat, lon] = b.dataset.use.split(",").map(Number);
@@ -549,10 +559,27 @@ async function send(items, src) {
 }
 
 // ---------- viewer ----------
+// Photos with GPS shown as clues (nearby, similar), so the viewer can open them too
+const clues = new Map();
+const keep = (a, src) => (clues.set(a.id, { ...a, src }), a);
+const gpsLabel = (a) => `${a.name} · ${fmtDate(a.t)} ${fmtTime(a.t)}${a.place ? ` · ${a.place}` : ""}`;
+const immichLink = (id) => `<a class="btn" href="${esc(state.data.immich_url)}/photos/${id}" target="_blank" rel="noopener"><i data-lucide="external-link"></i> Abrir en Immich</a>`;
 function openViewer(id) {
-  const i = state.byId.get(id), d = state.data;
-  if (!i) return;
+  const i = state.byId.get(id), d = state.data, c = !i && clues.get(id);
+  if (!i && !c) return;
   $("#viewer-img").src = `preview/${id}`;
+  $("#viewer").dataset.id = id;
+  if (c) {
+    $("#viewer-title").textContent = c.name;
+    $("#viewer-meta").innerHTML = `
+      <dt>Fecha</dt><dd>${fmtDate(c.t, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${fmtTime(c.t)}</dd>
+      <dt>Ubicación (tiene GPS)</dt><dd>${c.place ? `${esc(c.place)}<br>` : ""}<code>${fmtPt(c)}</code></dd>`;
+    $("#viewer-actions").innerHTML = `
+      <button class="btn go" type="button" data-v="use"><i data-lucide="map-pin-check"></i> Usar su ubicación</button>
+      ${immichLink(id)}`;
+    icons();
+    return $("#viewer").showModal();
+  }
   $("#viewer-title").textContent = i.name;
   const albums = i.albums.map((a) => d.albums[a]).join(", ");
   const ref = i.p?.ref ? `<img class="ref" src="thumb/${i.p.ref}" alt="Foto con GPS usada para la propuesta">` : "";
@@ -565,8 +592,7 @@ function openViewer(id) {
     <button class="btn" type="button" data-v="select"><i data-lucide="${state.sel.has(id) ? "square-minus" : "square-check"}"></i> ${state.sel.has(id) ? "Quitar de la selección" : "Seleccionar"}</button>
     <button class="btn" type="button" data-v="similar"><i data-lucide="scan-eye"></i> Solo esta + parecidas</button>
     ${i.p ? `<button class="btn go" type="button" data-v="accept"><i data-lucide="sparkles"></i> Usar su propuesta</button>` : ""}
-    <a class="btn" href="${esc(d.immich_url)}/photos/${id}" target="_blank" rel="noopener"><i data-lucide="external-link"></i> Abrir en Immich</a>`;
-  $("#viewer").dataset.id = id;
+    ${immichLink(id)}`;
   icons();
   $("#viewer").showModal();
 }
@@ -577,6 +603,12 @@ $("#viewer-actions").addEventListener("click", (e) => {
   if (v === "select") setSel([id], !state.sel.has(id));
   if (v === "similar") { setSel([...state.sel], false); setSel([id], true); findSimilar(id); }
   if (v === "accept") acceptProposals([state.byId.get(id)]);
+  if (v === "use") {
+    const c = clues.get(id);
+    if ($("#near").open) $("#near").close();
+    map.closePopup();
+    setPin({ lat: c.lat, lon: c.lon }, { fly: true, ask: true, src: c.src, label: gpsLabel(c) });
+  }
 });
 $("#viewer").addEventListener("click", (e) => { if (e.target.id === "viewer") $("#viewer").close(); });
 

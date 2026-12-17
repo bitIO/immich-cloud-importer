@@ -62,6 +62,9 @@ The dashboard (tabs **Ubicar**, **Resumen**, **Aplicadas**, **Herramientas**):
 - **Poner el pin** with no pin yet says how to set one (click the map, search a place or paste coordinates).
 - **Usar sus propuestas** applies each item's own proposal (selection or whole group); **Poner el pin**
   applies the pin's location to every selected item. They are different: the pin is never a proposal.
+- **Ver en grande**: the magnifier on a photo (also double-click or Enter), on a nearby photo or in a
+  similar photo's map popup opens a bigger preview with its details and "Abrir en Immich" (new tab).
+  For a photo with GPS it also offers "Usar su ubicación", which asks before applying it to the selection.
 
 Every change asks first in a popup that explains what will happen. Applying calls
 `PUT /assets` with `latitude`/`longitude` (plus the Live Photo's video); Immich stores it in its

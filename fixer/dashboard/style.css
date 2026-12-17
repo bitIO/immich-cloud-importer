@@ -279,10 +279,10 @@ dialog::backdrop { background: rgb(5 7 10 / .75); backdrop-filter: blur(4px); }
 .near-head { display: flex; justify-content: space-between; gap: 12px; padding: 18px 20px 8px; }
 .near-head h2 { margin: 0; font-size: 1.05rem; text-transform: none; }
 .near-grid { overflow: auto; min-height: 0; flex: 1; padding: 8px 20px; display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
-.near-card { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 0 0 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
-  color: var(--text); font: inherit; font-size: .82rem; cursor: pointer; overflow: hidden;
+.near-card { position: relative; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; font-size: .82rem; overflow: hidden;
   transition: transform .2s cubic-bezier(.2,.8,.2,1), border-color .2s, box-shadow .2s; animation: rise .35s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i) * 18ms); }
-.near-card:hover, .near-card:focus-visible { transform: translateY(-3px); border-color: var(--bad); box-shadow: 0 8px 20px rgb(0 0 0 / .4); outline: none; }
+.near-use { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 0 0 8px; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; outline: none; }
+.near-card:hover, .near-card:focus-within { transform: translateY(-3px); border-color: var(--bad); box-shadow: 0 8px 20px rgb(0 0 0 / .4); outline: none; }
 .near-card img { width: 100%; height: 105px; flex: none; object-fit: cover; display: block; margin-bottom: 4px; }
 .near-card span, .near-card small { padding: 0 8px; }
 .near-card small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -293,3 +293,11 @@ dialog::backdrop { background: rgb(5 7 10 / .75); backdrop-filter: blur(4px); }
 .steps li:has(> .thumbs) { list-style: none; margin-left: -20px; }
 .steps .thumbs img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; animation: pop .3s both; }
 .steps .thumbs span { color: var(--muted); font-size: .85rem; margin-left: 4px; }
+
+/* "ver en grande" button on cards and nearby photos */
+.zoom { position: absolute; top: 5px; right: 5px; width: 28px; height: 28px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: zoom-in;
+  background: rgb(0 0 0 / .6); color: #fff; opacity: 0; transform: scale(.8); transition: opacity .2s, transform .2s, background .2s; }
+.zoom svg { width: 15px; height: 15px; }
+.card:hover .zoom, .near-card:hover .zoom, .zoom:focus-visible { opacity: 1; transform: none; }
+.zoom:hover { background: var(--run); }
+.pop .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
