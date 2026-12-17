@@ -159,7 +159,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not isinstance(req, list) or not req or not all(
                     isinstance(i, dict) and isinstance(i.get("id"), str) and i["id"] in known and valid_point(i.get("lat"), i.get("lon")) for i in req):
                 return self.reply(400, "foto desconocida o coordenadas inválidas")
-            if body.get("src") not in ("pin", "propuesta", "parecida", "cercana"):
+            if body.get("src") not in ("pin", "propuesta", "parecida", "cercana", "zona"):
                 return self.reply(400, "origen inválido")
             done, errors = apply(req, body["src"])
             return self.reply(200 if not errors else 502, f"{done} ubicadas" + (f", {len(errors)} grupos con error" if errors else ""),

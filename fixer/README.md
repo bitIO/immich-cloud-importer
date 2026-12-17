@@ -62,6 +62,9 @@ The dashboard (tabs **Ubicar**, **Resumen**, **Aplicadas**, **Herramientas**):
 - **Poner el pin** with no pin yet says how to set one (click the map, search a place or paste coordinates).
 - **Usar sus propuestas** applies each item's own proposal (selection or whole group); **Poner el pin**
   applies the pin's location to every selected item. They are different: the pin is never a proposal.
+- **Fotos de la zona** (next to the pin): GPS photos inside the visible map, the 200 nearest to the
+  pin (or the map centre) first. They follow the map while shown: zoom in to narrow, pan or zoom out
+  to look around. Click one to see it or to use its location (asks first).
 - **Ver en grande**: the magnifier on a photo (also double-click or Enter), on a nearby photo or in a
   similar photo's map popup opens a bigger preview with its details and "Abrir en Immich" (new tab).
   For a photo with GPS it also offers "Usar su ubicación", which asks before applying it to the selection.

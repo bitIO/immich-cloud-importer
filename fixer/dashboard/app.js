@@ -11,7 +11,7 @@ const GROUP_PAGE = 30;
 const NEAR = 6 * 3600, NEAR_SHOW = 48;  // "cercanas": GPS photos within ±6 h (like the proposals) of any photo of the group
 const state = {
   data: null, applied: {}, byId: new Map(), sel: new Set(), groupBy: "session", conf: "all", q: "",
-  gps: [], gpsT: [], simLabel: ["parecida", "parecidas"],
+  gps: [], gpsT: [], simLabel: ["parecida", "parecidas"], simSrc: "parecida",
   groups: [], limit: GROUP_PAGE, last: null, pin: null, similar: [], fitNext: true,
 };
 
@@ -336,6 +336,10 @@ function initMap() {
   selLayer = L.layerGroup().addTo(map);
   simLayer = L.layerGroup().addTo(map);
   map.on("click", (e) => setPin({ lat: e.latlng.lat, lon: e.latlng.lng }));
+  // redrawing would close an open popup (opening one may pan the map)
+  let popup = false;
+  map.on("popupopen", () => { popup = true; }).on("popupclose", () => { popup = false; });
+  map.on("moveend", () => { if (state.simSrc === "zona" && state.similar.length && !popup) areaPhotos(true); });
   map.on("popupopen", (e) => {
     e.popup.getElement().querySelectorAll("[data-use]").forEach((b) => b.addEventListener("click", () => {
       const [lat, lon] = b.dataset.use.split(",").map(Number);
@@ -371,9 +375,9 @@ function drawSelection() {
   }
   for (const a of state.similar) {
     const m = L.marker([a.lat, a.lon], { icon: L.divIcon({ className: "", html: `<span class="mk-photo"><img src="thumb/${a.id}" alt=""></span>`, iconSize: [40, 40], iconAnchor: [20, 20] }) });
-    keep(a, state.simLabel[0]);
+    keep(a, state.simSrc);
     m.bindPopup(`<div class="pop"><img class="pop-big" src="thumb/${a.id}" alt=""><b>${esc(a.name)}</b><br><small>${fmtDate(a.t)} · ${esc(a.place || fmtPt(a))}</small>
-      <div class="btn-row"><button class="btn small" type="button" data-use="${a.lat},${a.lon}" data-src="${state.simLabel[0]}" data-label="${esc(gpsLabel(a))}">Usar esta ubicación</button>
+      <div class="btn-row"><button class="btn small" type="button" data-use="${a.lat},${a.lon}" data-src="${state.simSrc}" data-label="${esc(gpsLabel(a))}">Usar esta ubicación</button>
       <button class="btn small" type="button" data-zoom="${a.id}">Ver en grande</button></div></div>`);
     simLayer.addLayer(m);
     pts.push([a.lat, a.lon]);
@@ -401,6 +405,24 @@ function setPin(pt, { ask = false, fly = false, src = "pin", label = null } = {}
   if (ask && state.sel.size) applyPin();
   else if (ask) toast("Pin puesto: selecciona fotos para ponerles esta ubicación");
 }
+
+// "Fotos de la zona": GPS photos inside the visible map, nearest to the pin (or the map centre) first.
+// While shown they follow the map: pan or zoom out to see other ones.
+const AREA_MAX = 200;
+function areaPhotos(quiet = false) {
+  const b = map.getBounds(), m = map.getCenter(), c = state.pin || { lat: m.lat, lon: m.lng };
+  const d = (g) => km(c, { lat: g[1], lon: g[2] });
+  const inView = state.gps.filter((g) => b.contains([g[1], g[2]])).sort((x, y) => d(x) - d(y));
+  state.similar = inView.slice(0, AREA_MAX).map(gpsItem);
+  state.simLabel = ["foto de la zona", "fotos de la zona"]; state.simSrc = "zona";
+  state.fitNext = false;
+  drawSelection();
+  if (quiet) return;
+  toast(!inView.length ? "Ninguna foto con GPS en esta zona: aleja el mapa"
+    : inView.length > AREA_MAX ? `${nf.format(inView.length)} fotos con GPS en la zona: muestro las ${AREA_MAX} más cercanas al ${state.pin ? "pin" : "centro"}. Acerca el mapa para afinar`
+    : `${plural(inView.length, "foto", "fotos")} con GPS en la zona: pulsa una para ver o usar su ubicación`);
+}
+$("#pin-area").addEventListener("click", () => areaPhotos());
 
 // Paste coordinates/link -> pin + ask; Enter: coordinates or a place search (Nominatim, OSM)
 $("#where").addEventListener("paste", (e) => {
@@ -449,7 +471,7 @@ async function findSimilar(id) {
     const r = await fetch(`api/similar/${id}`).then((r) => r.json());
     if (!r.ok) throw new Error(r.message);
     state.similar = r.items;
-    state.simLabel = ["parecida", "parecidas"];
+    state.simLabel = ["parecida", "parecidas"]; state.simSrc = "parecida";
     state.fitNext = true;
     drawSelection();
     toast(r.items.length ? `${plural(r.items.length, "foto parecida", "fotos parecidas")} con GPS en el mapa` : "Ninguna foto parecida tiene GPS");
@@ -488,7 +510,7 @@ $("#near-grid").addEventListener("click", (e) => {
 $("#near-map").addEventListener("click", () => {
   const dlg = $("#near");
   state.similar = dlg.near.slice(0, 300).map(({ g }) => gpsItem(g));
-  state.simLabel = ["cercana", "cercanas"];
+  state.simLabel = ["cercana", "cercanas"]; state.simSrc = "cercana";
   state.fitNext = true;
   dlg.close();
   drawSelection();
@@ -514,7 +536,7 @@ async function applyPin() {
   if (!pt) { toast("Primero pon el pin: haz clic en el mapa, busca un lugar o pega coordenadas"); $("#where").focus(); return; }
   const far = list.filter((i) => i.p && km(i.p, pt) > 1).length, live = liveCount(list);
   const thumbs = list.slice(0, 10).map((i) => `<img src="thumb/${i.id}" alt="" title="${esc(i.name)}">`).join("") + (list.length > 10 ? `<span>+${nf.format(list.length - 10)}</span>` : "");
-  const from = { pin: "el pin que has puesto", propuesta: "una propuesta", parecida: "una foto parecida", cercana: "una foto cercana" }[pt.src] || "el pin";
+  const from = { pin: "el pin que has puesto", propuesta: "una propuesta", parecida: "una foto parecida", cercana: "una foto cercana", zona: "una foto de la zona" }[pt.src] || "el pin";
   const steps = [
     `<span class="thumbs">${thumbs}</span>`,
     `Ubicación de ${from}${pt.label ? `: <b>${esc(pt.label)}</b>` : ""}.`,
@@ -627,7 +649,7 @@ function renderSummary() {
 }
 function renderApplied() {
   const list = Object.entries(state.applied).sort((a, b) => b[1].at.localeCompare(a[1].at));
-  const src = { pin: "pin", propuesta: "propuesta", parecida: "foto parecida", cercana: "foto cercana" };
+  const src = { pin: "pin", propuesta: "propuesta", parecida: "foto parecida", cercana: "foto cercana", zona: "foto de la zona" };
   $("#applied").innerHTML = list.length ? `<div class="applied-grid">${list.slice(0, 600).map(([id, a]) => `
     <a class="applied" href="${esc(state.data?.immich_url || "")}/photos/${id}" target="_blank" rel="noopener" title="${esc(a.name)}">
       <img src="thumb/${id}" alt="" loading="lazy"><span><b>${esc(a.name)}</b><small>${fmtPt(a)} · ${src[a.src] || a.src}</small><small>${new Date(a.at).toLocaleString("es-ES")}</small></span>
