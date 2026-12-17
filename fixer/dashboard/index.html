@@ -49,8 +49,8 @@
 
           <div class="selbar" id="selbar" aria-live="polite">
             <strong id="sel-count">0 seleccionadas</strong>
-            <button class="btn go" type="button" id="sel-accept"><i data-lucide="sparkles"></i> Aceptar sus propuestas</button>
-            <button class="btn" type="button" id="sel-pin" disabled><i data-lucide="map-pin"></i> Poner en el pin</button>
+            <button class="btn go" type="button" id="sel-accept"><i data-lucide="sparkles"></i> Usar sus propuestas</button>
+            <button class="btn" type="button" id="sel-pin"><i data-lucide="map-pin"></i> Poner el pin</button>
             <button class="btn" type="button" id="sel-similar"><i data-lucide="scan-eye"></i> Buscar parecidas</button>
             <button class="btn ghost" type="button" id="sel-clear" aria-label="Quitar selección"><i data-lucide="x"></i></button>
           </div>
@@ -140,6 +140,16 @@
         <div class="viewer-actions" id="viewer-actions"></div>
       </div>
     </div>
+  </dialog>
+
+  <dialog id="near" aria-labelledby="near-title">
+    <header class="near-head">
+      <div><h2 id="near-title"></h2><p class="meta" id="near-sub"></p></div>
+      <form method="dialog"><button class="btn ghost" aria-label="Cerrar"><i data-lucide="x"></i></button></form>
+    </header>
+    <div class="near-grid" id="near-grid"></div>
+    <footer class="actions"><span class="meta">Clic en una foto para poner el pin en su ubicación.</span>
+      <button class="btn go" type="button" id="near-map"><i data-lucide="map"></i> Ver en el mapa</button></footer>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

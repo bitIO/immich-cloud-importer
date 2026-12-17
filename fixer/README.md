@@ -51,9 +51,17 @@ The dashboard (tabs **Ubicar**, **Resumen**, **Aplicadas**, **Herramientas**):
 - **Pin**: click the map, drag the pin, search a place (Nominatim), or paste coordinates /
   a Google, Apple or OSM Maps link / `40°25'N 3°42'W` in the box. Pasting with a selection
   asks right away whether to apply it to the selected items.
-- **Buscar parecidas** (one selected): Immich's visual search (`/search/smart` with
-  `queryAssetId`) shows similar photos that have GPS on the map; "Usar esta ubicación" moves the pin there.
-- **Aceptar propuestas** applies each item's own proposal (selection or whole group).
+- **Cercanas**: each group links to the GPS photos taken within 6 h of any of its photos (any camera).
+  Opening it selects the group if none of it is selected. The popup shows the 48 closest in time; a click
+  (or «Usar esta ubicación» on the map, where «Ver en el mapa» shows up to 300) puts the pin there and asks
+  to apply it to the selection, naming the photo the location comes from.
+  `scan` stores every GPS asset (time, place) in `status.json` for this, so it needs a scan after updating.
+- **Buscar parecidas**: Immich's visual search (`/search/smart` with `queryAssetId`) shows
+  similar photos that have GPS on the map; with several selected it uses the last one clicked.
+  "Usar esta ubicación" asks to apply that location to the selection.
+- **Poner el pin** with no pin yet says how to set one (click the map, search a place or paste coordinates).
+- **Usar sus propuestas** applies each item's own proposal (selection or whole group); **Poner el pin**
+  applies the pin's location to every selected item. They are different: the pin is never a proposal.
 
 Every change asks first in a popup that explains what will happen. Applying calls
 `PUT /assets` with `latitude`/`longitude` (plus the Live Photo's video); Immich stores it in its

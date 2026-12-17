@@ -8,8 +8,10 @@ const icons = () => window.lucide?.createIcons();
 const CONF = { alta: "Alta", media: "Media", baja: "Baja", remota: "Remota", ninguna: "Sin propuesta" };
 const SRC = { dup: "duplicado con GPS", interp: "entre dos fotos con GPS", time: "foto cercana con GPS", album: "centro del álbum" };
 const GROUP_PAGE = 30;
+const NEAR = 6 * 3600, NEAR_SHOW = 48;  // "cercanas": GPS photos within ±6 h (like the proposals) of any photo of the group
 const state = {
   data: null, applied: {}, byId: new Map(), sel: new Set(), groupBy: "session", conf: "all", q: "",
+  gps: [], gpsT: [], simLabel: ["parecida", "parecidas"],
   groups: [], limit: GROUP_PAGE, last: null, pin: null, similar: [], fitNext: true,
 };
 
@@ -64,6 +66,8 @@ async function load() {
   state.data = st;
   state.applied = ap || {};
   state.byId = new Map((st?.items || []).map((i) => [i.id, i]));
+  state.gps = st?.gps || [];
+  state.gpsT = state.gps.map((g) => g[0]);
   for (const id of [...state.sel]) if (!state.byId.has(id) || state.applied[id]) state.sel.delete(id);
   $("#empty").hidden = !!st;
   render();
@@ -74,6 +78,23 @@ function visible() {
   return pending().filter((i) => (state.conf === "all" || confOf(i) === state.conf)
     && (!q || i.name.toLowerCase().includes(q) || (i.model || "").toLowerCase().includes(q)));
 }
+
+// GPS photos within ±NEAR of any item, nearest in time first: [{g, gap}]
+const epoch = (t) => Date.parse(t + "Z") / 1000;
+function lowerBound(arr, x) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; arr[m] < x ? lo = m + 1 : hi = m; } return lo; }
+function nearby(items) {
+  const found = new Map(), T = state.gpsT;
+  for (const i of items) {
+    const t = epoch(i.t);
+    for (let k = lowerBound(T, t - NEAR); k < T.length && T[k] <= t + NEAR; k++) {
+      const gap = Math.abs(T[k] - t);
+      if (!(found.get(k) <= gap)) found.set(k, gap);
+    }
+  }
+  return [...found].map(([k, gap]) => ({ g: state.gps[k], gap })).sort((a, b) => a.gap - b.gap);
+}
+const gpsItem = (g) => ({ id: g[3], name: g[4], t: new Date(g[0] * 1000).toISOString().slice(0, 19), lat: g[1], lon: g[2], place: state.data.places[g[5]] || null });
+console.assert(lowerBound([1, 3, 3, 5], 3) === 1 && lowerBound([1, 3], 9) === 2, "lowerBound");
 
 // ---------- grouping ----------
 function groupItems(list) {
@@ -163,8 +184,9 @@ function renderGroups() {
       <header>
         <label class="gcheck"><input type="checkbox" data-gsel="${n}" aria-label="Seleccionar el grupo ${esc(g.label)}"><span></span></label>
         <h3>${esc(g.label)}</h3><span class="count">${plural(g.items.length, "foto", "fotos")}</span>
+        ${(g.near = nearby(g.items)).length ? `<button class="near-link" type="button" data-near="${n}" title="Fotos con GPS hechas a menos de 6 h de alguna de este grupo"><i data-lucide="map-pinned"></i> ${plural(g.near.length, "cercana", "cercanas")} con GPS</button>` : ""}
         <span class="confbar" aria-hidden="true">${bar}</span>
-        ${props ? `<button class="btn small" type="button" data-gaccept="${n}"><i data-lucide="sparkles"></i> Aceptar ${props}</button>` : ""}
+        ${props ? `<button class="btn small" type="button" data-gaccept="${n}"><i data-lucide="sparkles"></i> Usar sus propuestas (${props})</button>` : ""}
       </header>
       <div class="grid">${g.items.map(card).join("")}</div>
     </section>`;
@@ -187,12 +209,12 @@ function syncSel() {
   const props = selected().filter((i) => i.p).length;
   $("#selbar").classList.toggle("on", n > 0);
   $("#sel-count").textContent = plural(n, "seleccionada", "seleccionadas");
-  $("#sel-accept").innerHTML = `<i data-lucide="sparkles"></i> Aceptar sus propuestas (${nf.format(props)})`;
+  $("#sel-accept").innerHTML = `<i data-lucide="sparkles"></i> Usar sus propuestas (${nf.format(props)})`;
   $("#sel-accept").disabled = !props;
-  $("#sel-pin").disabled = !n || !state.pin;
-  $("#sel-similar").disabled = n !== 1;
+  $("#sel-pin").disabled = !n;
+  $("#sel-similar").disabled = !n;
   $("#pin-apply").disabled = !n || !state.pin;
-  $("#pin-apply").innerHTML = `<i data-lucide="map-pin-check"></i> Aplicar a ${plural(n, "seleccionada", "seleccionadas")}`;
+  $("#pin-apply").innerHTML = `<i data-lucide="map-pin-check"></i> Poner el pin en ${plural(n, "seleccionada", "seleccionadas")}`;
   icons();
   drawSelection();
 }
@@ -212,6 +234,8 @@ $("#groups").addEventListener("change", (e) => {
   if (n != null) setSel(state.groups[+n].items.map((i) => i.id), e.target.checked);
 });
 $("#groups").addEventListener("click", (e) => {
+  const nb = e.target.closest("[data-near]");
+  if (nb) return openNear(state.groups[+nb.dataset.near]);
   const b = e.target.closest("[data-gaccept]");
   if (b) acceptProposals(state.groups[+b.dataset.gaccept].items);
 });
@@ -312,7 +336,7 @@ function initMap() {
   map.on("popupopen", (e) => {
     e.popup.getElement().querySelectorAll("[data-use]").forEach((b) => b.addEventListener("click", () => {
       const [lat, lon] = b.dataset.use.split(",").map(Number);
-      setPin({ lat, lon }, { src: b.dataset.src || "pin" });
+      setPin({ lat, lon }, { src: b.dataset.src || "pin", label: b.dataset.label, ask: true });
       map.closePopup();
     }));
   });
@@ -337,26 +361,27 @@ function drawSelection() {
     const m = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: `<span class="mk" style="--c:${COLORS[best]}">${n > 1 ? n : ""}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] }) });
     const sample = s.items.slice(0, 6).map((i) => `<img src="thumb/${i.id}" alt="">`).join("");
     m.bindPopup(`<div class="pop"><div class="pop-thumbs">${sample}</div><b>${plural(n, "foto", "fotos")}</b> · ${CONF[best]}<br>
-      <small>${describe(s.items[0].p)}</small><br><button class="btn small" type="button" data-use="${s.lat},${s.lon}" data-src="propuesta">Usar esta ubicación</button></div>`);
+      <small>${describe(s.items[0].p)}</small><br><button class="btn small" type="button" data-use="${s.lat},${s.lon}" data-src="propuesta" data-label="propuesta de ${plural(n, "foto", "fotos")}${s.items[0].p.place ? ` · ${esc(s.items[0].p.place)}` : ""}">Usar esta ubicación</button></div>`);
     selLayer.addLayer(m);
     pts.push([s.lat, s.lon]);
   }
   for (const a of state.similar) {
     const m = L.marker([a.lat, a.lon], { icon: L.divIcon({ className: "", html: `<span class="mk-photo"><img src="thumb/${a.id}" alt=""></span>`, iconSize: [40, 40], iconAnchor: [20, 20] }) });
     m.bindPopup(`<div class="pop"><img class="pop-big" src="thumb/${a.id}" alt=""><b>${esc(a.name)}</b><br><small>${fmtDate(a.t)} · ${esc(a.place || fmtPt(a))}</small><br>
-      <button class="btn small" type="button" data-use="${a.lat},${a.lon}" data-src="parecida">Usar esta ubicación</button></div>`);
+      <button class="btn small" type="button" data-use="${a.lat},${a.lon}" data-src="${state.simLabel[0]}" data-label="${esc(a.name)} · ${fmtDate(a.t)} ${fmtTime(a.t)}${a.place ? ` · ${esc(a.place)}` : ""}">Usar esta ubicación</button></div>`);
     simLayer.addLayer(m);
     pts.push([a.lat, a.lon]);
   }
   const none = sel.filter((i) => !i.p).length;
   $("#legend").innerHTML = Object.keys(CONF).filter((k) => k !== "ninguna").map((k) => `<span><span class="dot c-${k}"></span>${CONF[k]}</span>`).join("")
-    + (state.similar.length ? `<span><span class="dot c-sim"></span>${plural(state.similar.length, "parecida", "parecidas")} con GPS</span>` : "")
+    + (state.similar.length ? `<span><span class="dot c-sim"></span>${plural(state.similar.length, ...state.simLabel)} con GPS</span>` : "")
     + (none ? `<span class="muted">${plural(none, "seleccionada", "seleccionadas")} sin propuesta</span>` : "");
   if (state.fitNext && pts.length) map.flyToBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 15, duration: 0.8 });
   state.fitNext = false;
 }
-function setPin(pt, { ask = false, fly = false, src = "pin" } = {}) {
-  state.pin = { ...pt, src };
+// src/label say where the location comes from (shown in the confirmation, recorded in applied.json)
+function setPin(pt, { ask = false, fly = false, src = "pin", label = null } = {}) {
+  state.pin = { ...pt, src, label };
   const icon = L.divIcon({ className: "", html: `<span class="pin-icon"><span class="pulse"></span><svg viewBox="0 0 24 32"><path d="M12 31C4 21 1 16 1 11a11 11 0 0 1 22 0c0 5-3 10-11 20z"/><circle cx="12" cy="11" r="4"/></svg></span>`, iconSize: [30, 40], iconAnchor: [15, 39] });
   if (!pinMarker) {
     pinMarker = L.marker([pt.lat, pt.lon], { icon, draggable: true, zIndexOffset: 1000, keyboard: true, title: "Pin: arrástralo para ajustar" }).addTo(map);
@@ -368,6 +393,7 @@ function setPin(pt, { ask = false, fly = false, src = "pin" } = {}) {
   $("#pinbar").classList.remove("bump"); void $("#pinbar").offsetWidth; $("#pinbar").classList.add("bump");
   syncSel();
   if (ask && state.sel.size) applyPin();
+  else if (ask) toast("Pin puesto: selecciona fotos para ponerles esta ubicación");
 }
 
 // Paste coordinates/link -> pin + ask; Enter: coordinates or a place search (Nominatim, OSM)
@@ -403,7 +429,12 @@ $("#pin-copy").addEventListener("click", () => navigator.clipboard?.writeText(fm
 $("#pin-apply").addEventListener("click", () => applyPin());
 $("#sel-pin").addEventListener("click", () => applyPin());
 $("#sel-accept").addEventListener("click", () => acceptProposals(selected()));
-$("#sel-similar").addEventListener("click", () => findSimilar([...state.sel][0]));
+$("#sel-similar").addEventListener("click", () => {
+  // with several selected, use the last clicked one (or the first)
+  const id = state.sel.has(state.last) ? state.last : [...state.sel][0];
+  if (state.sel.size > 1) toast(`Buscando parecidas a ${state.byId.get(id)?.name || "una de ellas"}`);
+  findSimilar(id);
+});
 
 async function findSimilar(id) {
   const b = $("#sel-similar");
@@ -412,12 +443,47 @@ async function findSimilar(id) {
     const r = await fetch(`api/similar/${id}`).then((r) => r.json());
     if (!r.ok) throw new Error(r.message);
     state.similar = r.items;
+    state.simLabel = ["parecida", "parecidas"];
     state.fitNext = true;
     drawSelection();
     toast(r.items.length ? `${plural(r.items.length, "foto parecida", "fotos parecidas")} con GPS en el mapa` : "Ninguna foto parecida tiene GPS");
   } catch (err) { toast(`No se pudo buscar: ${err.message}`, true); }
   b.classList.remove("busy");
 }
+
+// ---------- nearby photos popup ----------
+function openNear(group) {
+  // the nearby photos are clues for this group: if none of it is selected, select it (and only it)
+  if (!group.items.some((i) => state.sel.has(i.id))) { state.sel.clear(); setSel(group.items.map((i) => i.id), true); }
+  const near = group.near, shown = near.slice(0, NEAR_SHOW), dlg = $("#near");
+  $("#near-title").textContent = `${plural(near.length, "foto cercana", "fotos cercanas")} con GPS · ${group.label}`;
+  $("#near-sub").textContent = near.length > NEAR_SHOW
+    ? `Muestro las ${NEAR_SHOW} más próximas en el tiempo. «Ver en el mapa» las pone todas (hasta 300).`
+    : "Hechas a menos de 6 h de alguna foto del grupo, de cualquier cámara; las más próximas primero.";
+  $("#near-grid").innerHTML = shown.map(({ g, gap }, n) => {
+    const a = gpsItem(g);
+    return `<button class="near-card" type="button" style="--i:${Math.min(n, 24)}" data-use="${a.lat},${a.lon}" data-label="${esc(a.name)} · ${fmtDate(a.t)} ${fmtTime(a.t)}${a.place ? ` · ${esc(a.place)}` : ""}" title="${esc(a.name)}: usar su ubicación">
+      <img src="thumb/${a.id}" alt="" loading="lazy"><span><b>${fmtTime(a.t)}</b> · ${fmtGap(gap)}</span><small>${esc(a.place || fmtPt(a))}</small></button>`;
+  }).join("");
+  dlg.near = near;
+  dlg.showModal();
+}
+$("#near-grid").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-use]");
+  if (!b) return;
+  const [lat, lon] = b.dataset.use.split(",").map(Number);
+  $("#near").close();
+  setPin({ lat, lon }, { fly: true, ask: true, src: "cercana", label: b.dataset.label });
+});
+$("#near-map").addEventListener("click", () => {
+  const dlg = $("#near");
+  state.similar = dlg.near.slice(0, 300).map(({ g }) => gpsItem(g));
+  state.simLabel = ["cercana", "cercanas"];
+  state.fitNext = true;
+  dlg.close();
+  drawSelection();
+});
+$("#near").addEventListener("click", (e) => { if (e.target.id === "near") $("#near").close(); });
 
 // ---------- confirm + apply ----------
 function ask({ title, steps, ok, anim }) {
@@ -434,16 +500,21 @@ function ask({ title, steps, ok, anim }) {
 const liveCount = (list) => list.filter((i) => i.live).length;
 async function applyPin() {
   const list = selected(), pt = state.pin;
-  if (!list.length || !pt) return;
+  if (!list.length) return;
+  if (!pt) { toast("Primero pon el pin: haz clic en el mapa, busca un lugar o pega coordenadas"); $("#where").focus(); return; }
   const far = list.filter((i) => i.p && km(i.p, pt) > 1).length, live = liveCount(list);
+  const thumbs = list.slice(0, 10).map((i) => `<img src="thumb/${i.id}" alt="" title="${esc(i.name)}">`).join("") + (list.length > 10 ? `<span>+${nf.format(list.length - 10)}</span>` : "");
+  const from = { pin: "el pin que has puesto", propuesta: "una propuesta", parecida: "una foto parecida", cercana: "una foto cercana" }[pt.src] || "el pin";
   const steps = [
+    `<span class="thumbs">${thumbs}</span>`,
+    `Ubicación de ${from}${pt.label ? `: <b>${esc(pt.label)}</b>` : ""}.`,
     `<b>${plural(list.length, "foto o vídeo pasa", "fotos y vídeos pasan")}</b> a <code>${fmtPt(pt)}</code>${live ? ` (y ${plural(live, "vídeo", "vídeos")} de sus Live Photos)` : ""}.`,
     far ? `⚠️ ${plural(far, "tenía", "tenían")} una propuesta a más de 1 km de ahí.` : null,
     `Immich guarda la ubicación (base de datos y sidecar <code>.xmp</code>); el fichero original no se toca.`,
     `Pasan a «Aplicadas». Quitar una ubicación no se puede desde aquí, pero sí cambiarla por otra.`,
   ].filter(Boolean);
-  if (await ask({ title: `¿Ubicar ${plural(list.length, "elemento", "elementos")} en el pin?`, steps, ok: "Aplicar ubicación", anim: "pin" }))
-    send(list.map((i) => ({ id: i.id, lat: pt.lat, lon: pt.lon })), pt.src === "pin" ? "pin" : pt.src);
+  if (await ask({ title: `¿Poner el pin en ${plural(list.length, "elemento", "elementos")}?`, steps, ok: "Poner esta ubicación", anim: "pin" }))
+    send(list.map((i) => ({ id: i.id, lat: pt.lat, lon: pt.lon })), pt.src);
 }
 async function acceptProposals(items) {
   const list = items.filter((i) => i.p && !state.applied[i.id]);
@@ -457,7 +528,7 @@ async function acceptProposals(items) {
     `Immich guarda la ubicación (base de datos y sidecar <code>.xmp</code>); el fichero original no se toca.`,
     `Pasan a «Aplicadas». Quitar una ubicación no se puede desde aquí, pero sí cambiarla por otra.`,
   ].filter(Boolean);
-  if (await ask({ title: `¿Aceptar ${plural(list.length, "propuesta", "propuestas")}?`, steps, ok: "Aceptar propuestas", anim: "spread" }))
+  if (await ask({ title: `¿Usar ${list.length === 1 ? "su propuesta" : `sus ${nf.format(list.length)} propuestas`}?`, steps, ok: "Usar las propuestas", anim: "spread" }))
     send(list.map((i) => ({ id: i.id, lat: i.p.lat, lon: i.p.lon })), "propuesta");
 }
 async function send(items, src) {
@@ -471,6 +542,7 @@ async function send(items, src) {
   if (!r.done) return;
   // leave animation on the cards that were applied, then reload from disk (applied.json is the truth)
   const ids = new Set(items.map((i) => i.id));
+  state.similar = [];
   document.querySelectorAll("#groups .card").forEach((c) => ids.has(c.dataset.id) && c.classList.add("leaving"));
   ids.forEach((id) => state.sel.delete(id));
   setTimeout(load, 450);
@@ -492,7 +564,7 @@ function openViewer(id) {
   $("#viewer-actions").innerHTML = `
     <button class="btn" type="button" data-v="select"><i data-lucide="${state.sel.has(id) ? "square-minus" : "square-check"}"></i> ${state.sel.has(id) ? "Quitar de la selección" : "Seleccionar"}</button>
     <button class="btn" type="button" data-v="similar"><i data-lucide="scan-eye"></i> Solo esta + parecidas</button>
-    ${i.p ? `<button class="btn go" type="button" data-v="accept"><i data-lucide="sparkles"></i> Aceptar propuesta</button>` : ""}
+    ${i.p ? `<button class="btn go" type="button" data-v="accept"><i data-lucide="sparkles"></i> Usar su propuesta</button>` : ""}
     <a class="btn" href="${esc(d.immich_url)}/photos/${id}" target="_blank" rel="noopener"><i data-lucide="external-link"></i> Abrir en Immich</a>`;
   $("#viewer").dataset.id = id;
   icons();
@@ -523,7 +595,7 @@ function renderSummary() {
 }
 function renderApplied() {
   const list = Object.entries(state.applied).sort((a, b) => b[1].at.localeCompare(a[1].at));
-  const src = { pin: "pin", propuesta: "propuesta", parecida: "foto parecida" };
+  const src = { pin: "pin", propuesta: "propuesta", parecida: "foto parecida", cercana: "foto cercana" };
   $("#applied").innerHTML = list.length ? `<div class="applied-grid">${list.slice(0, 600).map(([id, a]) => `
     <a class="applied" href="${esc(state.data?.immich_url || "")}/photos/${id}" target="_blank" rel="noopener" title="${esc(a.name)}">
       <img src="thumb/${id}" alt="" loading="lazy"><span><b>${esc(a.name)}</b><small>${fmtPt(a)} · ${src[a.src] || a.src}</small><small>${new Date(a.at).toLocaleString("es-ES")}</small></span>

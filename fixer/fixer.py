@@ -115,9 +115,12 @@ def scan():
     for a in assets:
         e = a.get("exifInfo") or {}
         a["_albums"] = member.get(a["id"], [])
+        if a.get("visibility") == "hidden":
+            continue  # a Live Photo's video: same place as its photo, and Immich has no thumbnail for it
         if e.get("latitude") is not None and e.get("longitude") is not None:
-            gps.append({"id": a["id"], "t": ts(a), "lat": e["latitude"], "lon": e["longitude"], "place": place(e), "dup": a.get("duplicateId"), "albums": a["_albums"]})
-        elif a.get("visibility") != "hidden":
+            gps.append({"id": a["id"], "t": ts(a), "lat": e["latitude"], "lon": e["longitude"], "place": place(e), "dup": a.get("duplicateId"), "albums": a["_albums"],
+                        "name": a["originalFileName"]})
+        else:
             todo.append(a)
     gps.sort(key=lambda g: g["t"])
     times = [g["t"] for g in gps]
@@ -143,8 +146,12 @@ def scan():
         items.append({"id": a["id"], "name": a["originalFileName"], "type": a["type"], "t": a["localDateTime"][:19],
                       "model": e.get("model"), "make": e.get("make"), "albums": a["_albums"], "live": a.get("livePhotoVideoId"),
                       "fav": a.get("isFavorite"), "s": session, "p": propose(t, gps, times, dups, album_centres, a)})
+    places = sorted({g["place"] or "" for g in gps})
+    pidx = {p: n for n, p in enumerate(places)}
     out = {"generated_at": datetime.datetime.now().isoformat(timespec="seconds"), "immich_url": url.removesuffix("/api"),
-           "total": len(assets), "with_gps": len(gps), "albums": names, "items": items}
+           "total": len(assets), "with_gps": len(gps), "albums": names, "items": items, "places": places,
+           # every GPS asset, by time: [epoch (local wall clock), lat, lon, id, name, place index] for "cercanas"
+           "gps": [[int(g["t"]), round(g["lat"], 6), round(g["lon"], 6), g["id"], g["name"], pidx[g["place"] or ""]] for g in gps]}
     tmp = STATUS + ".tmp"
     with open(tmp, "w") as f:
         json.dump(out, f, separators=(",", ":"))
